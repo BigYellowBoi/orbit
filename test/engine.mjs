@@ -77,6 +77,32 @@ function follow(goal, rate, weeks = 26, exId = 'shoulder_press') {
   }
   const g = follow('grow', 0.005, 26, 'lat_raise'); // 2 kg dumbbell steps
   ok(g.end > g.start * 1.05, 'overload on 2 kg dumbbell steps still climbs');
+  // v1.113: a 1.25 kg cable step on a light lift (+20% or more) must still be taken once the top of the range is done.
+  // Logged alone, so the Aim is asked for slot 1 (the usual slot's Aim logged first would teach the order model it's weaker).
+  const F = { L: 0, G: 0 };
+  const run = (id, setup) => {
+    const E = load(), t0 = E.today(); Object.assign(E.S(), { goal: 'grow', progRate: 0.01, growFrom: t0 }); if (setup) setup(E, t0);
+    E.bump(); let prev = null, drops = 0, first = null, a = null;
+    for (let d = 0; d < 26 * 7; d += 4) {
+      const date = E.addDays(t0, d); E.setNow(Date.UTC(...date.split('-').map((x, i) => i === 1 ? x - 1 : +x), 2));
+      a = E.suggest(id, date, F); first = first || a; const sc = a.w * (1 + (a.r + a.rir) / 30);
+      if (prev != null && sc < prev - 1e-9) drops++; prev = sc;
+      E.STATE.w[date] = { date, s: 'push2', ex: [{ id, sets: [0, 1].map(j => { const x = E.setAim(id, date, j, a); return { w: x.w, r: x.r, done: true }; }) }] }; E.bump();
+    }
+    return { E, first, a, drops, gain: prev / (first.w * (1 + (first.r + first.rir) / 30)) };
+  };
+  for (const id of ['y_raise', 'katana', 'rear_fly']) {
+    const c = run(id), w0 = c.first.w;
+    ok(c.a.w > w0 + 1e-9 && c.gain > 1.15, `overload on a coarse cable step climbs (${id}: ${c.first.w}×${c.first.r} -> ${c.a.w}×${c.a.r})`);
+    ok(c.drops === 0, `${id}: following the Aim never gets a lower Aim (${c.drops})`);
+  }
+  // v1.113: a lift that jumped ahead of the growFrom line still climbs when the Aim is followed exactly (it used to repeat)
+  {
+    const c = run('pushdown', (E, t0) => { E.S().growFrom = E.addDays(t0, -40);
+      for (let k = 10; k >= 1; k--) { const d = E.addDays(t0, -4 * k); E.STATE.w[d] = { date: d, s: 'push2', ex: [{ id: 'pushdown', sets: [{ w: k > 6 ? 30 : 40, r: 9, done: true }] }] }; } });
+    ok(c.drops === 0, `ahead of plan: no Aim lower than the one before (${c.drops})`);
+    ok(c.gain > 1.15, `ahead of plan: climbs when followed exactly (${c.first.w}×${c.first.r} -> ${c.a.w}×${c.a.r})`);
+  }
 }
 
 /* ---------- later sets one step lighter ---------- */

@@ -313,7 +313,7 @@ function strengthRef(exId, before, ctx) { // current strength: median of the top
   if (last.length) { const v = last.map(x => refScore(exId, x.top, rir, x.date) / ordFactor(exId, x.ctx)).sort((a, b) => a - b), f = v[Math.floor((v.length - 1) / 2)]; return { v: f * at, fresh: f, n: last.length, top: last[last.length - 1].top }; }
   const b = exDef(exId).base; if (!(b && b.r > 0)) return null; const f = refScore(exId, b, 0, null) / ordFactor(exId, baseCtx(exId)); return { v: f * at, fresh: f, n: 0, top: b };
 }
-function fitLoad(exId, e, startW, date) { // load × reps leaving the lift's reserve at strength e; stays on the last load while it fits (double progression)
+function fitLoad(exId, e, startW, date, topHit) { // load × reps leaving the lift's reserve at strength e; stays on the last load while it fits (double progression); topHit: the top of the range was already done at startW
   const d = exDef(exId), rir = exRir(exId);
   if (d.u === 'bw') {
     const B = bodyKg(exId, date);
@@ -331,7 +331,10 @@ function fitLoad(exId, e, startW, date) { // load × reps leaving the lift's res
   let r = repsAt(w);
   while (r < d.lo && w - step > 0) { w -= step; r = repsAt(w); } // too heavy for the range now: come down
   while (r > d.hi && repsAt(w + step) >= d.lo) { w += step; r = repsAt(w); } // top of the range passed: step up
-  if (r > d.hi) r = d.hi; // the next jump doesn't fit the range yet (a coarse step on a light cable): the top of the range, a little more in reserve (v1.36; was up to 2 reps over)
+  // the next jump doesn't fit the range yet (a coarse step on a light cable, 5 to 6.25 kg is +25%): the top of the range,
+  // a little more in reserve (v1.36). v1.113: once that top was done at this load, step up anyway, at the bottom of the range,
+  // or a big step could never be reached (Y raises sat at 5 kg × 12 for weeks)
+  if (r > d.hi) { if (topHit) { w += step; r = d.lo; } else r = d.hi; }
   return { w: +w.toFixed(3), r: Math.max(1, r), rir };
 }
 function holdTarget(exId, before, ctx) { // maintenance: hold current strength
@@ -340,12 +343,23 @@ function holdTarget(exId, before, ctx) { // maintenance: hold current strength
 /* Overload: target strength climbs from where you were when you switched (S().growFrom) by the weekly rate,
    so small weekly gains add up instead of rounding away. It never asks for more than 5% above what your logged
    sets show (about a rep and a half), and pushes on from there if you get ahead of plan. */
+/* v1.113: the plan also ratchets from every session since growFrom, each grown by the rate for the days since it. Before, a lift
+   that got ahead of the growFrom line was planned from the median of 3 × (1 + rate) each session: under one rep, rounded down,
+   so following the Aim exactly gave the same Aim forever (Y raises, katanas, rear delt flys, pushdowns), and a new best was
+   outvoted by the older two. Now gains under a rep add up across sessions until the next rep fits, and the Aim never asks less
+   than the last session did (the 5% cap counts from the higher of the median and the last session). */
 function growStrength(exId, before, ctx) {
   const rate = S().progRate ?? 0.005, cur = strengthRef(exId, before, ctx); if (!cur) return null;
   const from = S().growFrom && S().growFrom <= before ? S().growFrom : before, base = strengthRef(exId, from, ctx) || cur;
-  const plan = base.v * (1 + rate) ** Math.max(1, Math.floor(diffDays(from, before) / 7) + 1);
-  return { e: Math.min(Math.max(plan, cur.v * (1 + rate)), cur.v * 1.05), cur };
+  let plan = base.v * (1 + rate) ** Math.max(1, Math.floor(diffDays(from, before) / 7) + 1), lastV = 0;
+  const { list } = lixEx(exId), n = nBefore(list, before), rir = exRir(exId), at = ordFactor(exId, ctx || usualCtx(exId));
+  for (let i = 0; i < n; i++) { const x = list[i]; if (x.date < from || x.inj) continue;
+    const v = refScore(exId, x.top, rir, x.date) / ordFactor(exId, x.ctx) * at; if (!(v > 0)) continue;
+    plan = Math.max(plan, v * (1 + rate) ** (diffDays(x.date, before) / 7)); lastV = v; }
+  const top = Math.max(cur.v, lastV);
+  return { e: Math.min(Math.max(plan, cur.v * (1 + rate)), top * 1.05), cur };
 }
+const topDone = (exId, top, w) => !!top && Math.abs((top.w || 0) - w) < 1e-9 && top.r >= exDef(exId).hi; // the top of the range done at this load
 function suggest(exId, before, ctx) { // the Aim shown on Today and in the log: { w, r, rir } or null; ctx: where the lift sits (default its usual slot)
   if (S().suggest === false) return null;
   const ip = injPlan(exId, before); if (ip) return injAim(exId, before, ctx, ip); // v1.57: an injury changes the Aim
@@ -353,7 +367,8 @@ function suggest(exId, before, ctx) { // the Aim shown on Today and in the log: 
 }
 function suggestBase(exId, before, ctx) {
   if (S().goal !== 'grow') return holdTarget(exId, before, ctx);
-  const g = growStrength(exId, before, ctx); return g ? fitLoad(exId, g.e, g.cur.n ? g.cur.top.w : null, before) : null;
+  const g = growStrength(exId, before, ctx); if (!g) return null;
+  const w = g.cur.n ? g.cur.top.w : null; return fitLoad(exId, g.e, w, before, w != null && topDone(exId, g.cur.top, w));
 }
 /* PROGRESSION PLAN (Plan tab): the overload track week by week from today, at the lift's reps in reserve.
    Reps climb at a fixed load until the top of the range, then the load steps up and reps drop back. */
@@ -361,7 +376,8 @@ function progression(exId, weeks, rate, before = today()) {
   const ref = strengthRef(exId, before); if (!ref) return null;
   const e1 = S().goal === 'grow' ? growStrength(exId, before).e : ref.v * (1 + rate), out = [];
   let w = ref.n ? ref.top.w : null;
-  for (let k = 1; k <= weeks; k++) { const e = e1 * (1 + rate) ** (k - 1), p = fitLoad(exId, e, w, before); if (!p) return null; w = p.w; out.push({ k, ...p, g: e / ref.v - 1 }); }
+  let top = ref.n ? ref.top : null, grow = S().goal === 'grow';
+  for (let k = 1; k <= weeks; k++) { const e = e1 * (1 + rate) ** (k - 1), p = fitLoad(exId, e, w, before, grow && w != null && topDone(exId, top, w)); if (!p) return null; w = p.w; top = p; out.push({ k, ...p, g: e / ref.v - 1 }); }
   return out;
 }
 /* Sets after the first: one weight step lighter for the same reps. Repeating set 1's load would need long rests, growth is
