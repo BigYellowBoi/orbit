@@ -1018,7 +1018,7 @@ function emptyData() { return { settings: defaultSettings(), w: {}, d: {}, v: 0 
 /* ============================================================
    STATE
    ============================================================ */
-const APP_VERSION = '1.113'; // from VERSION, filled in by tools/build.sh
+const APP_VERSION = '1.114'; // from VERSION, filled in by tools/build.sh
 const verNum = v => String(v).split('.').map(Number); // compare 1.10 > 1.9 properly
 const newerVer = (a, b) => { const x = verNum(a), y = verNum(b); for (let i = 0; i < Math.max(x.length, y.length); i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
 const STATE = emptyData();
@@ -3651,6 +3651,7 @@ function whoopCard(day) {
 
 /* ---------- Activity tiles (Done hero, Strain detail) ---------- */
 const sportIco = n => /weight|strength|lift|function|power|crossfit/i.test(n) ? 'lift' : /stair|climb/i.test(n) ? 'stairs' : /walk|hik/i.test(n) ? 'walk' : /run|tread/i.test(n) ? 'shoe' : 'pulse';
+const actMin = a => { const m = /^(\d{1,2}):(\d{2})/.exec(a.t || ''); return m ? +m[1] * 60 + +m[2] : 0; }; // start in minutes from midnight; clockMin wraps 3 pm onwards to the evening before (bedtimes), which put a 3:48 pm activity before a 2:49 pm one
 const actEnd = a => { const s = clockMin(a.t); return s == null ? null : s + (a.min || 0); };
 function actTile(d, i) {
   const a = STATE.d[d].acts[i], s = clockMin(a.t), e = actEnd(a);
@@ -3661,7 +3662,7 @@ function doneActs(w) { // the WHOOP activities sessStats uses (lifting, and the 
   const acts = STATE.d[w.date]?.acts || [], idx = new Set();
   whoopActs(w.date, LIFT_RE).forEach(a => idx.add(acts.indexOf(a)));
   if (w.cardio?.done && w.cardio.src === 'whoop') whoopCardio(w.date, w.cardio.name).forEach(a => idx.add(acts.indexOf(a)));
-  const order = [...idx].filter(i => i >= 0).sort((a, b) => (clockMin(acts[a].t) ?? 0) - (clockMin(acts[b].t) ?? 0));
+  const order = [...idx].filter(i => i >= 0).sort((a, b) => actMin(acts[a]) - actMin(acts[b]));
   let h = order.map(i => actTile(w.date, i)).join('');
   if (!whoopActs(w.date, LIFT_RE).length && w.durMin) h = handTile('Weightlifting', w.durMin, 'lift') + h;
   if (w.cardio?.done && w.cardio.src !== 'whoop' && w.cardio.min) h += handTile(w.cardio.name, w.cardio.min, sportIco(w.cardio.name));
@@ -3917,7 +3918,7 @@ function vStrain() {
   h += wBigRing(x.str / 21, WC.strain, strIn(x.str), 'Strain', `Strain ${x.str == null ? 'no data' : fmtS(x.str)} of 21`);
   h += `<section class="wcard rows wpt">${cmpRow({ ico: 'heart', label: 'Heart rate zones 1-3', v: x.str != null ? zs?.z13 ?? 0 : null, avg: avg30(d, dd => onWhoopDay(dd, z13)), f: wHM, act: tr('z13') })}${cmpRow({ ico: 'heart', label: 'Heart rate zones 4-5', v: x.str != null ? zs?.z45 ?? 0 : null, avg: avg30(d, dd => onWhoopDay(dd, z45)), f: wHM, act: tr('z45') })}${cmpRow({ ico: 'lift', label: 'Strength activity time', v: x.str != null ? liftMin(d) ?? 0 : null, avg: avg30(d, dd => onWhoopDay(dd, liftMin)), f: wHM, act: tr('lift') })}${cmpRow({ ico: 'shoe', label: 'Steps', v: stepsOf(d), avg: avg30(d, stepsOf), f: v => fmt(v, 0), act: tr('stp') })}${cmpLeg}</section>`;
   const acts = x.acts || [];
-  if (acts.length) h += `<h2 class="wh2">${d === today() ? 'Today’s activities' : 'Activities'}</h2><div class="acts lone">${acts.map((a, i) => i).sort((a, b) => (clockMin(acts[a].t) ?? 0) - (clockMin(acts[b].t) ?? 0)).map(i => actTile(d, i)).join('')}</div>`;
+  if (acts.length) h += `<h2 class="wh2">${d === today() ? 'Today’s activities' : 'Activities'}</h2><div class="acts lone">${acts.map((a, i) => i).sort((a, b) => actMin(acts[a]) - actMin(acts[b])).map(i => actTile(d, i)).join('')}</div>`;
   const zz = (dd, ks) => { const s = zoneSplit(dd); return s ? ks.map(k => s.z[k]) : null; };
   h += `<h2 class="wh2">Weekly trends</h2>`
     + wkCard(d, 'Strain', 'str', { type: 'bar', v: dd => dayVal(dd, 'str'), color: WC.strain, f: v => v.toFixed(1), yMin: 0, yMax: 21 })
