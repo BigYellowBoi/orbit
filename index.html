@@ -1018,7 +1018,7 @@ function emptyData() { return { settings: defaultSettings(), w: {}, d: {}, v: 0 
 /* ============================================================
    STATE
    ============================================================ */
-const APP_VERSION = '1.115'; // from VERSION, filled in by tools/build.sh
+const APP_VERSION = '1.116'; // from VERSION, filled in by tools/build.sh
 const verNum = v => String(v).split('.').map(Number); // compare 1.10 > 1.9 properly
 const newerVer = (a, b) => { const x = verNum(a), y = verNum(b); for (let i = 0; i < Math.max(x.length, y.length); i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
 const STATE = emptyData();
@@ -1933,6 +1933,8 @@ function hsFlags(x6) { return Object.entries(HS.fit).filter(([m, [lo, hi]]) => x
    mean ± 1.5 SD, HRV on a log scale like hrvBand. In or out is judged on the shown rounding, and the band is never narrower
    than one step of it. Each night uses its own trailing window, so the 7-night row needs nothing stored. */
 const HM_KEYS = ['rr', 'spo2', 'rhr', 'hrv', 'skt'], HM_DEC = { rr: 1, spo2: 0, rhr: 0, hrv: 0, skt: 1 };
+/* v1.116: the side that's good news. Out of range on it isn't flagged (lower RR or RHR, higher HRV or SpO2); skin temp has none */
+const HM_GOOD = { rr: 'below', rhr: 'below', hrv: 'above', spo2: 'above' };
 const rnd = (x, d) => Math.round(x * 10 ** d) / 10 ** d;
 function healthRange(date, key) {
   const lg = key === 'hrv', v = [];
@@ -1944,9 +1946,10 @@ function healthRange(date, key) {
   const x = dayVal(date, key), r = x == null ? null : rnd(x, dec);
   return { lo, hi, mean: lg ? Math.exp(m) : m, n: v.length, v: x, state: r == null ? null : r < rnd(lo, dec) ? 'below' : r > rnd(hi, dec) ? 'above' : 'within' };
 }
-function inRangeCount(date) { // metrics present that night with a range, and how many sit inside it (a missing metric drops out: 4/4)
+const hmOk = (k, r) => r.state === 'within' || r.state === HM_GOOD[k]; // within, or out on the good side
+function inRangeCount(date) { // metrics present that night with a range, and how many are fine: inside it, or out on the good side (v1.116); a missing metric drops out: 4/4
   let n = 0, of = 0; const out = [];
-  for (const k of HM_KEYS) { const r = healthRange(date, k); if (!r || r.state == null) continue; of++; if (r.state === 'within') n++; else out.push(k); }
+  for (const k of HM_KEYS) { const r = healthRange(date, k); if (!r || r.state == null) continue; of++; if (hmOk(k, r)) n++; else out.push(k); }
   return { n, of, out };
 }
 /* Sleep consistency, WHOOP's definition (checked 15 Nov 2026 on 720 nights of his WHOOP sc): last night against each of
@@ -3792,7 +3795,7 @@ function vHealth() {
   const d = wDay(), ir = inRangeCount(d), out = ir.of - ir.n;
   let h = wBack(); const eye = `<span class="wlab dim wsub">${d === today() ? 'Last night' : fmtDow(d) + ' ' + fmtDate(d)} · vs your 30-day normal</span>`; // v1.110: title in the header, this line under the summary
   h += `<section class="hmsum">${!ir.of ? `<span class="wico lg nil">${wIco('pulse', '', 2)}</span><span><b class="nil">No range yet</b><span>Ranges need 14 of the 30 nights before</span></span>`
-    : `<span class="wico lg ${out ? 'warn' : 'ok'}">${wIco(out ? 'excl' : 'tick', '', 2.6)}</span><span><b class="${out ? 'warn' : ''}">${out ? `${out} out of range` : 'Within range'}</b><span>${ir.n} of ${ir.of} in your normal range</span></span>`}${iBtn('hmhow', 'How ranges work', 'The green band is your normal range from the last 30 nights: the mean ± 1.5 SD.', `The dot is ${d === today() ? 'last night' : 'that night'}.`)}</section>` + eye;
+    : `<span class="wico lg ${out ? 'warn' : 'ok'}">${wIco(out ? 'excl' : 'tick', '', 2.6)}</span><span><b class="${out ? 'warn' : ''}">${out ? `${out} out of range` : 'Within range'}</b><span>${ir.n} of ${ir.of} in range or better</span></span>`}${iBtn('hmhow', 'How ranges work', 'The green band is your normal range from the last 30 nights: the mean ± 1.5 SD.', 'Out of range on the good side (lower respiratory rate or resting HR, higher HRV or blood oxygen) is not flagged.', `The dot is ${d === today() ? 'last night' : 'that night'}.`)}</section>` + eye;
   const tile = k => {
     const r = healthRange(d, k), [lab, unit] = HM_LAB[k], dec = HM_DEC[k], v = dayVal(d, k), sk = k === 'skt';
     const sh = x => sk && r ? x - r.mean : x, fv = x => sk ? sgn(rnd(sh(x), dec), dec) : rnd(x, dec).toFixed(dec);
@@ -3800,7 +3803,7 @@ function vHealth() {
     if (r) { const w = r.hi - r.lo, a = r.lo - w / 1.5 * 0.5, b = r.hi + w / 1.5 * 0.5, P = x => Math.max(0, Math.min(100, (x - a) / (b - a) * 100));
       bar = `<span class="hmbar"><i style="left:${P(r.lo).toFixed(1)}%;width:${(P(r.hi) - P(r.lo)).toFixed(1)}%"></i>${v != null ? `<s style="left:${P(v).toFixed(1)}%"></s>` : ''}</span>`;
       const rng = sk ? `${fv(r.lo)} to ${fv(r.hi)}` : `${rnd(r.lo, dec).toFixed(dec)} – ${rnd(r.hi, dec).toFixed(dec)}${unit === '%' ? '%' : ''}`;
-      line = v == null ? `<em class="nil">No reading · normal ${rng}</em>` : r.state === 'within' ? `<em>✓ within ${rng}</em>` : `<em class="warn">${r.state} ${rng}</em>`; }
+      line = v == null ? `<em class="nil">No reading · normal ${rng}</em>` : r.state === 'within' ? `<em>✓ within ${rng}</em>` : hmOk(k, r) ? `<em>✓ ${r.state} ${rng}</em>` : `<em class="warn">${r.state} ${rng}</em>`; }
     return `<button class="hmt" data-act="nav" data-s="trend" data-m="${k}" data-d="${d}"><span class="wlab">${esc(lab)}</span><b class="wnum">${v == null ? '–' : fv(v)}${v != null ? `<small>${esc(unit)}</small>` : ''}</b>${bar}${line}</button>`;
   };
   h += `<div class="hmg">${HM_KEYS.map(tile).join('')}</div>`;

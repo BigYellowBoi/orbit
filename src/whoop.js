@@ -236,7 +236,7 @@ function vHealth() {
   const d = wDay(), ir = inRangeCount(d), out = ir.of - ir.n;
   let h = wBack(); const eye = `<span class="wlab dim wsub">${d === today() ? 'Last night' : fmtDow(d) + ' ' + fmtDate(d)} · vs your 30-day normal</span>`; // v1.110: title in the header, this line under the summary
   h += `<section class="hmsum">${!ir.of ? `<span class="wico lg nil">${wIco('pulse', '', 2)}</span><span><b class="nil">No range yet</b><span>Ranges need 14 of the 30 nights before</span></span>`
-    : `<span class="wico lg ${out ? 'warn' : 'ok'}">${wIco(out ? 'excl' : 'tick', '', 2.6)}</span><span><b class="${out ? 'warn' : ''}">${out ? `${out} out of range` : 'Within range'}</b><span>${ir.n} of ${ir.of} in your normal range</span></span>`}${iBtn('hmhow', 'How ranges work', 'The green band is your normal range from the last 30 nights: the mean ± 1.5 SD.', `The dot is ${d === today() ? 'last night' : 'that night'}.`)}</section>` + eye;
+    : `<span class="wico lg ${out ? 'warn' : 'ok'}">${wIco(out ? 'excl' : 'tick', '', 2.6)}</span><span><b class="${out ? 'warn' : ''}">${out ? `${out} out of range` : 'Within range'}</b><span>${ir.n} of ${ir.of} in range or better</span></span>`}${iBtn('hmhow', 'How ranges work', 'The green band is your normal range from the last 30 nights: the mean ± 1.5 SD.', 'Out of range on the good side (lower respiratory rate or resting HR, higher HRV or blood oxygen) is not flagged.', `The dot is ${d === today() ? 'last night' : 'that night'}.`)}</section>` + eye;
   const tile = k => {
     const r = healthRange(d, k), [lab, unit] = HM_LAB[k], dec = HM_DEC[k], v = dayVal(d, k), sk = k === 'skt';
     const sh = x => sk && r ? x - r.mean : x, fv = x => sk ? sgn(rnd(sh(x), dec), dec) : rnd(x, dec).toFixed(dec);
@@ -244,7 +244,7 @@ function vHealth() {
     if (r) { const w = r.hi - r.lo, a = r.lo - w / 1.5 * 0.5, b = r.hi + w / 1.5 * 0.5, P = x => Math.max(0, Math.min(100, (x - a) / (b - a) * 100));
       bar = `<span class="hmbar"><i style="left:${P(r.lo).toFixed(1)}%;width:${(P(r.hi) - P(r.lo)).toFixed(1)}%"></i>${v != null ? `<s style="left:${P(v).toFixed(1)}%"></s>` : ''}</span>`;
       const rng = sk ? `${fv(r.lo)} to ${fv(r.hi)}` : `${rnd(r.lo, dec).toFixed(dec)} – ${rnd(r.hi, dec).toFixed(dec)}${unit === '%' ? '%' : ''}`;
-      line = v == null ? `<em class="nil">No reading · normal ${rng}</em>` : r.state === 'within' ? `<em>✓ within ${rng}</em>` : `<em class="warn">${r.state} ${rng}</em>`; }
+      line = v == null ? `<em class="nil">No reading · normal ${rng}</em>` : r.state === 'within' ? `<em>✓ within ${rng}</em>` : hmOk(k, r) ? `<em>✓ ${r.state} ${rng}</em>` : `<em class="warn">${r.state} ${rng}</em>`; }
     return `<button class="hmt" data-act="nav" data-s="trend" data-m="${k}" data-d="${d}"><span class="wlab">${esc(lab)}</span><b class="wnum">${v == null ? '–' : fv(v)}${v != null ? `<small>${esc(unit)}</small>` : ''}</b>${bar}${line}</button>`;
   };
   h += `<div class="hmg">${HM_KEYS.map(tile).join('')}</div>`;

@@ -12,7 +12,7 @@ const core = fs.readFileSync(path.join(root, 'src/core.js'), 'utf8');
 const engineSrc = fs.readFileSync(path.join(root, 'src/engine.js'), 'utf8');
 const EXPOSE = `globalThis.E = { STATE, S, streak: typeof streak !== 'undefined' ? streak : null, today, addDays, diffDays, sessionFor, upcoming, lastFor, bestBefore, bestSet, records, hasHistory, hasRef,
   liftSeries, maintenance, strengthRef, suggest, setAim, cutCheck, progression, prsIn, setScore, e1rm, exRir, exStep, derived, xpRun: typeof xpRun !== "undefined" ? xpRun : null, XP: typeof XP !== "undefined" ? XP : null, partialFlags: typeof partialFlags !== "undefined" ? partialFlags : null, warmup: typeof warmup !== "undefined" ? warmup : null, rowAim: typeof rowAim !== "undefined" ? rowAim : null, doneSets, planWeekly, wStats, fmtSet, dayVal, scoreTxt, newWorkout, restRecord, sessDef, exDef, ordModel: typeof ordModel !== "undefined" ? ordModel : null, ordFactor: typeof ordFactor !== "undefined" ? ordFactor : null, overlap: typeof overlap !== "undefined" ? overlap : null, ctxLog: typeof ctxLog !== "undefined" ? ctxLog : null, usualCtx: typeof usualCtx !== "undefined" ? usualCtx : null, aimIn: typeof aimIn !== "undefined" ? aimIn : null, refScore, exRir, snapBase: typeof snapBase !== "undefined" ? snapBase : null, baseCtx: typeof baseCtx !== "undefined" ? baseCtx : null, moveEx: typeof moveEx !== "undefined" ? moveEx : null, injPlan: typeof injPlan !== "undefined" ? injPlan : null, injLvl: typeof injLvl !== "undefined" ? injLvl : null, injSwaps: typeof injSwaps !== "undefined" ? injSwaps : null, lixEx, movedIdx: typeof movedIdx !== "undefined" ? movedIdx : null,
-  volWeek: typeof volWeek !== 'undefined' ? volWeek : null, isFin: typeof isFin !== 'undefined' ? isFin : null, allFilled: typeof allFilled !== 'undefined' ? allFilled : null, FIN_FROM: typeof FIN_FROM !== 'undefined' ? FIN_FROM : null, weekStart, whoopCardio: typeof whoopCardio !== 'undefined' ? whoopCardio : null, autoCardio: typeof autoCardio !== 'undefined' ? autoCardio : null,
+  volWeek: typeof volWeek !== 'undefined' ? volWeek : null, isFin: typeof isFin !== 'undefined' ? isFin : null, allFilled: typeof allFilled !== 'undefined' ? allFilled : null, FIN_FROM: typeof FIN_FROM !== 'undefined' ? FIN_FROM : null, weekStart, inRangeCount: typeof inRangeCount !== 'undefined' ? inRangeCount : null, healthRange: typeof healthRange !== 'undefined' ? healthRange : null, whoopCardio: typeof whoopCardio !== 'undefined' ? whoopCardio : null, autoCardio: typeof autoCardio !== 'undefined' ? autoCardio : null,
   bump: () => { STATE.v++; } };`;
 
 function load(engine = engineSrc) {
@@ -546,6 +546,18 @@ if (load().isFin) {
   ok(E.whoopCardio(d, 'Treadmill').length === 0, 'an unrelated run away from any lift stays out');
   const w = { date: d, s: 'push2', ex: [], cardio: { name: 'Stairmaster', min: 0, done: false } };
   E.autoCardio(w); ok(w.cardio.done && w.cardio.min === 15, 'autoCardio fills the Stairmaster');
+}
+
+/* ---------- v1.116: out of range on the good side isn't flagged ---------- */
+{
+  const E = load(), d = E.today();
+  for (let i = 1; i <= 30; i++) E.STATE.d[E.addDays(d, -i)] = { rr: 14.5 + (i % 3 - 1) * 0.3, rhr: 50 + (i % 3 - 1), hrv: 80 + (i % 3 - 1) * 5, spo2: 96 + (i % 2) };
+  E.STATE.d[d] = { rr: 13, rhr: 44, hrv: 120, spo2: 99 }; E.bump();
+  const c = E.inRangeCount(d);
+  ok(E.healthRange(d, 'rr').state === 'below' && c.n === c.of && !c.out.length, `low RR/RHR and high HRV/SpO2 count as fine (${c.n}/${c.of}, out ${c.out})`);
+  E.STATE.d[d] = { rr: 16, rhr: 56, hrv: 60, spo2: 94 }; E.bump();
+  const b = E.inRangeCount(d);
+  ok(b.out.length === 4, `the bad side is still flagged (${b.out})`);
 }
 
 console.log(`${passes} passed, ${fails} failed`);

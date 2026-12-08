@@ -901,6 +901,8 @@ function hsFlags(x6) { return Object.entries(HS.fit).filter(([m, [lo, hi]]) => x
    mean ± 1.5 SD, HRV on a log scale like hrvBand. In or out is judged on the shown rounding, and the band is never narrower
    than one step of it. Each night uses its own trailing window, so the 7-night row needs nothing stored. */
 const HM_KEYS = ['rr', 'spo2', 'rhr', 'hrv', 'skt'], HM_DEC = { rr: 1, spo2: 0, rhr: 0, hrv: 0, skt: 1 };
+/* v1.116: the side that's good news. Out of range on it isn't flagged (lower RR or RHR, higher HRV or SpO2); skin temp has none */
+const HM_GOOD = { rr: 'below', rhr: 'below', hrv: 'above', spo2: 'above' };
 const rnd = (x, d) => Math.round(x * 10 ** d) / 10 ** d;
 function healthRange(date, key) {
   const lg = key === 'hrv', v = [];
@@ -912,9 +914,10 @@ function healthRange(date, key) {
   const x = dayVal(date, key), r = x == null ? null : rnd(x, dec);
   return { lo, hi, mean: lg ? Math.exp(m) : m, n: v.length, v: x, state: r == null ? null : r < rnd(lo, dec) ? 'below' : r > rnd(hi, dec) ? 'above' : 'within' };
 }
-function inRangeCount(date) { // metrics present that night with a range, and how many sit inside it (a missing metric drops out: 4/4)
+const hmOk = (k, r) => r.state === 'within' || r.state === HM_GOOD[k]; // within, or out on the good side
+function inRangeCount(date) { // metrics present that night with a range, and how many are fine: inside it, or out on the good side (v1.116); a missing metric drops out: 4/4
   let n = 0, of = 0; const out = [];
-  for (const k of HM_KEYS) { const r = healthRange(date, k); if (!r || r.state == null) continue; of++; if (r.state === 'within') n++; else out.push(k); }
+  for (const k of HM_KEYS) { const r = healthRange(date, k); if (!r || r.state == null) continue; of++; if (hmOk(k, r)) n++; else out.push(k); }
   return { n, of, out };
 }
 /* Sleep consistency, WHOOP's definition (checked 15 Nov 2026 on 720 nights of his WHOOP sc): last night against each of
