@@ -31,6 +31,8 @@ const ok = (c, msg) => { if (c) passes++; else { fails++; console.log('FAIL', ms
   const left = await p.evaluate(() => RT.left());
   ok(left <= rest0 && left >= rest0 - 2, `timer runs the lift's rest (${left} of ${rest0})`);
   for (let k = 0; k < 4; k++) await p.tap('#row0_0 .rq');
+  ok(await p.evaluate(() => { const b = document.querySelector('#row0_0 .rq'), r = b.getBoundingClientRect(), t = document.createRange(); t.selectNodeContents(b); const c = t.getBoundingClientRect(); return getComputedStyle(b).display !== 'grid' && Math.abs((c.left + c.right) / 2 - (r.left + r.right) / 2) < 2; }), 'Left text stays centred after cycling');
+  ok(await p.evaluate(() => !document.querySelector('.rq.set')), 'Left button never takes the set-row class');
   ok((await set(0, 0)).q === 0 && (await p.textContent('#row0_0 .rq')).trim() === 'F', 'cycles round to F (0)');
 
   // timer controls

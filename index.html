@@ -427,8 +427,8 @@ textarea.in { text-align: left; font-size: 15px; min-height: 76px; padding: 10px
 .set:not(.hdr) .in { min-height: 54px; font-size: 23px; font-weight: 600; }
 .stp .in { padding-inline: 26px; } .stp .sb { width: 30px; font-size: 20px; }
 .rq { min-height: 54px; width: 100%; border: 1px solid var(--line-2); border-radius: 10px; background: transparent; color: var(--ink-3); font: 600 17px/1 var(--f-num); cursor: pointer; touch-action: manipulation; padding: 0; }
-.rq:not(.set) { opacity: .6; }
-.rq.set { color: var(--ink); border-color: var(--ink-3); opacity: 1; }
+.rq:not(.on) { opacity: .6; }
+.rq.on { color: var(--ink); border-color: var(--ink-3); opacity: 1; }
 .set.done .rq { border-color: color-mix(in srgb, var(--good-ink) 55%, transparent); color: var(--good-ink); background: color-mix(in srgb, var(--good-ink) 10%, transparent); opacity: 1; }
 .set.pr .rq { border-color: color-mix(in srgb, var(--accent) 60%, transparent); color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
 .rq:active { transform: scale(.94); }
@@ -1038,7 +1038,7 @@ function emptyData() { return { settings: defaultSettings(), w: {}, d: {}, v: 0 
 /* ============================================================
    STATE
    ============================================================ */
-const APP_VERSION = '1.117'; // from VERSION, filled in by tools/build.sh
+const APP_VERSION = '1.118'; // from VERSION, filled in by tools/build.sh
 const verNum = v => String(v).split('.').map(Number); // compare 1.10 > 1.9 properly
 const newerVer = (a, b) => { const x = verNum(a), y = verNum(b); for (let i = 0; i < Math.max(x.length, y.length); i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
 const STATE = emptyData();
@@ -3108,7 +3108,7 @@ function exShutHTML(w, e, i, prSet) {
 function rirTxt(n) { return n ? `${n} rep${n === 1 ? '' : 's'} in reserve` : 'to failure'; }
 function rqVal(e, s) { return s.q != null ? s.q : exRir(e.id); }
 function rqBtn(e, i, j, s) { const v = rqVal(e, s), set = s.q != null;
-  return `<button class="rq${set ? ' set' : ''}" data-act="setq" data-e="${i}" data-s="${j}" aria-label="Set ${j + 1}: ${v ? v + ' reps left' : 'to failure'}${set ? '' : ', the default'}. Tap to change">${v ? v : 'F'}</button>`; }
+  return `<button class="rq${set ? ' on' : ''}" data-act="setq" data-e="${i}" data-s="${j}" aria-label="Set ${j + 1}: ${v ? v + ' reps left' : 'to failure'}${set ? '' : ', the default'}. Tap to change">${v ? v : 'F'}</button>`; }
 function exCard(w, e, i, prSet) {
   if (exShut(w, e, i)) return exShutHTML(w, e, i, prSet);
   const def = exDef(e.id), u = UNITS[def.u] || UNITS.kg, open = ui.exHist === i;

@@ -369,7 +369,7 @@ function exShutHTML(w, e, i, prSet) {
 function rirTxt(n) { return n ? `${n} rep${n === 1 ? '' : 's'} in reserve` : 'to failure'; }
 function rqVal(e, s) { return s.q != null ? s.q : exRir(e.id); }
 function rqBtn(e, i, j, s) { const v = rqVal(e, s), set = s.q != null;
-  return `<button class="rq${set ? ' set' : ''}" data-act="setq" data-e="${i}" data-s="${j}" aria-label="Set ${j + 1}: ${v ? v + ' reps left' : 'to failure'}${set ? '' : ', the default'}. Tap to change">${v ? v : 'F'}</button>`; }
+  return `<button class="rq${set ? ' on' : ''}" data-act="setq" data-e="${i}" data-s="${j}" aria-label="Set ${j + 1}: ${v ? v + ' reps left' : 'to failure'}${set ? '' : ', the default'}. Tap to change">${v ? v : 'F'}</button>`; }
 function exCard(w, e, i, prSet) {
   if (exShut(w, e, i)) return exShutHTML(w, e, i, prSet);
   const def = exDef(e.id), u = UNITS[def.u] || UNITS.kg, open = ui.exHist === i;
