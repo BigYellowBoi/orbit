@@ -500,6 +500,8 @@ const ACT = {
   goalflip: () => { S().goal = S().goal === 'grow' ? 'hold' : 'grow'; if (S().goal === 'grow') S().growFrom = today(); saveSettings(); toast(S().goal === 'grow' ? `Aim set to overload, +${fmt((S().progRate ?? 0.005) * 100, 2)}% a week` : 'Aim set to maintenance'); render(true); },
   prograte: el => { S().progRate = +el.dataset.v; if (S().goal === 'grow') S().growFrom = today(); saveSettings(); render(true); },
   update: () => { location.replace(location.pathname + '?v=' + encodeURIComponent(ui.update || Date.now())); },
+  restadj: el => RT.add(+el.dataset.v),
+  restskip: () => RT.stop(),
   updlater: () => { ui.updLater = ui.update; renderUpdate(); },
   edittoday: () => { ui.editToday = true; render(true); },
   pastlog: () => { ui.logDate = addDays(today(), -1); ui.pickSess = null; go('log'); },
@@ -560,6 +562,12 @@ const ACT = {
   addset: el => { const w = logW(), e = w.ex[+el.dataset.e]; const l = e.sets[e.sets.length - 1]; e.sets.push({ w: null, r: null, pw: l ? (l.w ?? l.pw) : null, pr: l ? (l.r ?? l.pr) : null, done: false }); saveW(w.date); render(true); setTimeout(() => $(`#r${el.dataset.e}_${e.sets.length - 1}`)?.focus(), 30); },
   settype: el => { const w = logW(), e = w?.ex[+el.dataset.e], st = e?.sets[+el.dataset.s]; if (!st) return; // Normal → Warm-up → Drop → Normal
     st.t = !st.t ? 'w' : st.t === 'w' ? 'd' : undefined; if (!st.t) delete st.t; saveW(w.date); render(true); },
+  setq: el => { // v1.117: reps left on a set, F (failure), 1, 2, 3, 4 and round again; an empty set takes its Aim and counts as done
+    const w = logW(), i = +el.dataset.e, j = +el.dataset.s, e = w?.ex[i], s = e?.sets[j]; if (!s) return;
+    s.q = (rqVal(e, s) + 1) % 5;
+    if (!s.done) { const r = $(`#r${i}_${j}`), wi = $(`#w${i}_${j}`); if (r && r.value === '' && r.placeholder && r.placeholder !== '–') { r.value = r.placeholder; if (wi && wi.value === '' && wi.placeholder !== '–') wi.value = wi.placeholder; setInput(r, true, 1500); } else saveW(w.date); }
+    else { saveW(w.date); autoFold(w, e, 1500); }
+    const b = $(`#row${i}_${j} .rq`); if (b) b.outerHTML = rqBtn(e, i, j, s); },
   addwarm: el => { const w = logW(), e = w.ex[+el.dataset.e]; const n = e.sets.filter(x => x.t === 'w').length; e.sets.splice(n, 0, { w: null, r: null, done: false, t: 'w' }); saveW(w.date); render(true); }, // warm-ups go before the working sets
   step: el => { // − / + beside a field: weight by the lift's step, reps by one; an empty field starts from its Aim
     const i = +el.dataset.e, j = +el.dataset.s, k = el.dataset.k, inp = $(`#${k}${i}_${j}`), w = logW(), e = w?.ex[i]; if (!inp || !e) return;
@@ -654,6 +662,7 @@ const ACT = {
     const inc = num($('#xe_inc').value), rir = parseInt($('#xe_rir').value, 10);
     if (inc > 0) x.inc = inc; else delete x.inc;
     if (rir >= 0 && rir <= 5) x.rir = rir; else delete x.rir;
+    const rest = parseInt($('#xe_rest')?.value, 10); if (rest >= 15 && rest <= 600) x.rest = rest; // blank keeps the library's rest (or 90)
     const bwf = $('#xe_bwf') ? num($('#xe_bwf').value) : null; if (x.u === 'bw' && bwf > 0 && bwf <= 100) x.bwf = bwf / 100; else if ($('#xe_bwf') || x.u !== 'bw') delete x.bwf;
     ui.editEx = null; saveSettings(); render(true);
   },
@@ -730,6 +739,7 @@ const INP = {
   cmindef: el => { const n = parseInt(el.value, 10); if (n > 0) { S().cardio.min = n; saveSettings(); } },
   platekg: el => { const n = num(el.value); if (n > 0) { S().plateKg = n; saveSettings(); } },
   suggest: el => { S().suggest = el.value === '1'; saveSettings(); },
+  resttimer: el => { S().restT = el.value; saveSettings(); if (el.value === 'off') RT.stop(); },
   proteint: el => { const n = num(el.value); S().proteinT = n > 0 ? n : null; saveSettings(); },
   fwhoop: el => readFiles(el, readWhoopFiles),
   fmf: el => readFiles(el, readMfFiles),
@@ -831,6 +841,7 @@ function autoFold(w, e, delay) {
   clearTimeout(foldT[key]);
   foldT[key] = setTimeout(() => {
     delete foldT[key];
+    if (Date.now() - rqDownAt < 700) { autoFold(w, e, 1200); return; } // v1.117: a tap on a Left button is landing: fold after it
     const lw = logW(); if (!lw || lw.date !== w.date || drag) return;
     const i = lw.ex.indexOf(e), card = $(`#ex${i}`); if (i < 0 || !card || card.classList.contains('shut')) return;
     const a = document.activeElement; if (a && card.contains(a) && a.matches('input, textarea, select')) return; // still typing in this card: the next commit tries again
@@ -842,12 +853,72 @@ function autoFold(w, e, delay) {
     renderFab();
   }, delay || 0);
 }
+/* ============================================================
+   REST TIMER (v1.117)
+   Starts when a set is logged on today's session: the lift's rest (exercise editor, library default, else 90 s), warm-ups
+   up to 60 s, none before a drop set. A bar above the tab bar counts down with −10 / +10 / Skip; at zero it beeps (Plan →
+   Settings → Rest timer: sound, silent or off) and says go. The end time is saved, so leaving the app or reloading keeps it.
+   iOS pauses web apps in the background, so the beep only sounds with Orbit open (the screen stays on while logging).
+   ============================================================ */
+let rqDownAt = 0; // a Left button's pointerdown comes before the reps field's change, so a fold can wait for its tap
+document.addEventListener('pointerdown', ev => { if (ev.target.closest?.('.rq')) rqDownAt = Date.now(); }, true);
+const RT = {
+  K: 'orbit-rest', st: null, iv: null, ac: null, hideT: null,
+  load() { try { const v = JSON.parse(localStorage.getItem(this.K) || 'null'); if (v && v.end > Date.now() - 15000) { this.st = v; this.tick(); } } catch (e) {} },
+  save() { try { this.st ? localStorage.setItem(this.K, JSON.stringify(this.st)) : localStorage.removeItem(this.K); } catch (e) {} },
+  secsFor(e, j) { const s = e.sets[j], d = exDef(e.id), base = d.rest > 0 ? d.rest : 90; return s.t === 'w' ? Math.min(60, base) : base; },
+  fromSet(w, e, j) {
+    if ((S().restT || 'sound') === 'off' || w.date !== today()) return;
+    const key = w.date + '|' + e.id + '|' + j; if (this.st && this.st.key === key) return; // the same set retyped: keep counting
+    if (e.sets[j + 1]?.t === 'd') return; // a drop set follows straight on
+    const secs = this.secsFor(e, j); this.start(secs, exDef(e.id).name, key);
+  },
+  start(secs, name, key) { clearTimeout(this.hideT); this.st = { end: Date.now() + secs * 1000, total: secs, name, key, rung: false }; this.save(); this.tick(); },
+  add(d) { if (!this.st || this.st.rung) return; this.st.end += d * 1000; this.st.total = Math.max(this.st.total + d, 1); if (this.st.end <= Date.now()) { this.stop(); return; } this.save(); this.tick(); },
+  stop() { clearTimeout(this.hideT); this.st = null; this.save(); this.tick(); },
+  left() { return this.st ? Math.ceil((this.st.end - Date.now()) / 1000) : 0; },
+  tick() {
+    const st = this.st; if (!st) { clearInterval(this.iv); this.iv = null; $('#restt')?.remove(); return; }
+    if (!this.iv) this.iv = setInterval(() => this.tick(), 250);
+    const left = this.left();
+    if (left <= 0 && !st.rung) { st.rung = true; this.save(); if (Date.now() - st.end < 5000) this.ring(); this.hideT = setTimeout(() => this.stop(), 8000); }
+    this.draw(Math.max(0, left));
+  },
+  draw(left) {
+    let el = $('#restt');
+    if (!el) { el = document.createElement('div'); el.id = 'restt'; el.className = 'restt'; el.setAttribute('role', 'timer');
+      el.innerHTML = `<i class="rtbar"></i><div class="rtt"><span class="rtl"></span><b class="rtn"></b></div><button class="rtb" data-act="restadj" data-v="-10" aria-label="10 seconds less">−10</button><button class="rtb" data-act="restadj" data-v="10" aria-label="10 seconds more">+10</button><button class="rtb skip" data-act="restskip">Skip</button>`;
+      document.body.appendChild(el); }
+    const st = this.st, done = st.rung, txt = done ? 'Go' : `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+    el.classList.toggle('done', done);
+    const n = el.querySelector('.rtn'); if (n.textContent !== txt) n.textContent = txt;
+    const l = done ? `Rest over · ${st.name}` : `Rest · ${st.name}`, ll = el.querySelector('.rtl'); if (ll.textContent !== l) ll.textContent = l;
+    el.querySelector('.rtbar').style.transform = `scaleX(${done ? 0 : Math.min(1, Math.max(0, (st.end - Date.now()) / (st.total * 1000)))})`;
+    const sk = el.querySelector('.skip'); if (sk.textContent !== (done ? 'OK' : 'Skip')) sk.textContent = done ? 'OK' : 'Skip';
+    el.querySelectorAll('[data-act="restadj"]').forEach(b => { b.hidden = done; });
+  },
+  unlock() { // iOS lets a page make sound only after a tap: make the audio context on the first one
+    if (this.ac) { if (this.ac.state === 'suspended') this.ac.resume().catch(() => {}); return; }
+    try { const C = window.AudioContext || window.webkitAudioContext; if (C) this.ac = new C(); } catch (e) {}
+  },
+  ring() {
+    try { navigator.vibrate?.([200, 100, 200]); } catch (e) {}
+    if ((S().restT || 'sound') !== 'sound' || !this.ac) return;
+    try { const ac = this.ac; if (ac.state === 'suspended') ac.resume(); const t0 = ac.currentTime + 0.02;
+      [0, 0.22, 0.44].forEach((dt, k) => { const o = ac.createOscillator(), g = ac.createGain(); o.type = 'sine'; o.frequency.value = k === 2 ? 1320 : 880;
+        g.gain.setValueAtTime(0.0001, t0 + dt); g.gain.exponentialRampToValueAtTime(0.35, t0 + dt + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dt + 0.18);
+        o.connect(g).connect(ac.destination); o.start(t0 + dt); o.stop(t0 + dt + 0.2); }); } catch (e) {}
+  },
+};
+document.addEventListener('pointerdown', () => RT.unlock(), true);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && RT.st) RT.tick(); });
 function setInput(el, final, foldDelay) {
   const w = logW(); if (!w) return; const i = +el.dataset.e, j = +el.dataset.s, e = w.ex[i], s = e?.sets[j]; if (!s) return;
   const def = exDef(e.id), wasDone = s.done;
   const aim = rowAim(e, j, w.date, aimIn(w, i));
   setFromInputs(s, num($(`#w${i}_${j}`)?.value), parseInt($(`#r${i}_${j}`)?.value, 10), def.u, aim?.w);
   stampAim(s, aim); autoPain({ date: w.date, ex: [e] }); // v1.112: keep the Aim shown; a pain check that's off saves 0
+  if (!wasDone && s.done) RT.fromSet(w, e, j);
   const row = $(`#row${i}_${j}`); if (row) row.classList.toggle('done', s.done);
   if (final && s.done && s.w != null && $(`#w${i}_${j}`) && $(`#w${i}_${j}`).value === '') $(`#w${i}_${j}`).value = fmt(s.w, 2).replace(/,/g, '');
   const sm = $('.sess-top .t small'); if (sm) sm.textContent = sessTopTxt(w);
@@ -964,7 +1035,7 @@ document.addEventListener('keydown', ev => {
   const loc = loadLocal();
   if (loc) { STATE.settings = migrateSettings(loc.settings); STATE.w = loc.w || {}; STATE.d = loc.d || {}; }
   const h = (location.hash || '').slice(1), hh = h === 'trends' ? 'body' : h; if (VIEWS[hh] && hh !== 'log') ui.tab = hh;
-  render(true); top(); requestAnimationFrame(top);
+  render(true); top(); requestAnimationFrame(top); RT.load(); // a rest timer running before a reload carries on (v1.117)
   connectCloud();
   setTimeout(() => { sweepEmpty(); sweepCardio(); sweepSettings(); render(); }, 0); // after sync code has loaded, so the deletes sync too
 })();

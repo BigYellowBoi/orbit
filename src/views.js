@@ -364,6 +364,12 @@ function exShutHTML(w, e, i, prSet) {
   const sub = (ds.length ? setsTxt(e.id, ds) : 'Warm-ups only') + (nw ? ` · ${nw} warm-up${nw > 1 ? 's' : ''}` : '');
   return `<section class="card ex shut${pr ? ' pr' : ''}" id="ex${i}" data-dragitem data-i="${i}"><div class="ex-h">${w.ex.length > 1 ? `<span class="grip" data-grip="ex" aria-label="Drag to reorder ${esc(def.name)}" role="button" tabindex="-1">${ICON.grip}</span>` : ''}<button class="ex-sum" data-act="exopen" data-e="${i}" aria-expanded="false" aria-label="${esc(def.name)}, done. Tap to open"><span class="mark" aria-hidden="true">${ICON.tick}</span><span class="t"><h3>${esc(def.name)}</h3><small>${pr ? '<b>New best</b> · ' : ''}${esc(sub)}</small></span><span class="chev">${ICON.down}</span></button></div></section>`;
 }
+/* Reps left (v1.117): one button per working set, F (to failure) or 1-4. Blank sets count as the lift's reserve (0 unless
+   the lift sets one), shown faint; a tap cycles F, 1, 2, 3, 4 and stores s.q. It also marks the set done, as the tick did. */
+function rirTxt(n) { return n ? `${n} rep${n === 1 ? '' : 's'} in reserve` : 'to failure'; }
+function rqVal(e, s) { return s.q != null ? s.q : exRir(e.id); }
+function rqBtn(e, i, j, s) { const v = rqVal(e, s), set = s.q != null;
+  return `<button class="rq${set ? ' set' : ''}" data-act="setq" data-e="${i}" data-s="${j}" aria-label="Set ${j + 1}: ${v ? v + ' reps left' : 'to failure'}${set ? '' : ', the default'}. Tap to change">${v ? v : 'F'}</button>`; }
 function exCard(w, e, i, prSet) {
   if (exShut(w, e, i)) return exShutHTML(w, e, i, prSet);
   const def = exDef(e.id), u = UNITS[def.u] || UNITS.kg, open = ui.exHist === i;
@@ -377,17 +383,17 @@ function exCard(w, e, i, prSet) {
     return `<div class="swr" data-e="${i}" data-s="${j}"><button class="setdel" data-act="delset" data-e="${i}" data-s="${j}" tabindex="-1" aria-label="Delete set ${j + 1}">${ICON.trash}</button><div class="set ${s.done ? 'done' : ''} ${prSet.has(s) ? 'pr' : ''} ${warm ? 'warm' : ''} ${s.t === 'd' ? 'dset' : ''}" id="row${i}_${j}"><button class="sn" data-act="settype" data-e="${i}" data-s="${j}" aria-label="Set ${j + 1}: ${lbl}. Tap to change">${tag}</button>
       ${box('w', s.w, ph(a ? a.w : s.pw, def.u === 'bw' ? '0' : '–'), 'decimal', esc(u.label))}
       ${box('r', s.r, ph(a ? a.r : s.pr, '–'), 'numeric', 'reps')}
-      ${warm ? `<button class="mark rmw" data-act="remwarm" data-e="${i}" data-s="${j}" tabindex="-1" aria-label="Remove this warm-up">×</button>` : `<span class="mark" aria-hidden="true">${ICON.tick}</span>`}${prev ? `<span class="lastset">Last ${esc(fmtSet(e.id, prev))}</span>` : ''}</div></div>`;
+      ${warm ? `<button class="mark rmw" data-act="remwarm" data-e="${i}" data-s="${j}" tabindex="-1" aria-label="Remove this warm-up">×</button>` : rqBtn(e, i, j, s)}${prev ? `<span class="lastset">Last ${esc(fmtSet(e.id, prev))}</span>` : ''}</div></div>`;
   }).join('');
   const meta = def.note ? esc(def.note) : ""; // v1.56: Last and Best live under each set row now, not here
   return `<section class="card ex" id="ex${i}" data-dragitem data-i="${i}"><div class="ex-h">${w.ex.length > 1 ? `<span class="grip" data-grip="ex" aria-label="Drag to reorder ${esc(def.name)}" role="button" tabindex="-1">${ICON.grip}</span>` : ''}<button class="ex-name" data-act="exhist" data-e="${i}" aria-expanded="${open}"><h3>${esc(def.name)}</h3><span class="chev">${ICON.down}</span></button>${exFilled(e) ? `<button class="iconbtn fold" data-act="exfold" data-e="${i}" aria-label="Fold ${esc(def.name)}">${ICON.up}</button>` : `<span class="rx">${def.lo}${def.hi > def.lo ? '–' + def.hi : ''} reps</span>`}</div>
     ${open ? exHistHTML(e.id, w.date) : ''}
     ${injCardHTML(w, e, i)}
-    ${sg && sg.inj?.act !== 'skip' ? `<p class="aim"><b>Aim ${esc(suggestTxt(e.id, sg))}</b>${nWork > 1 && back?.back ? `, then ${esc(fmtLoad(e.id, back.w))}${def.u === 'kg' ? ' kg' : ''}` : ''} · ${sg.rir} rep${sg.rir === 1 ? '' : 's'} in reserve${sg.inj ? (sg.f < 1 ? ` · ${fmt(sg.f * 100, 0)}% for the injury` : sg.inj.act === 'hold' ? ' · held for the injury' : '') : S().goal === 'grow' ? ' · overload' : ''}</p>` : ''}
+    ${sg && sg.inj?.act !== 'skip' ? `<p class="aim"><b>Aim ${esc(suggestTxt(e.id, sg))}</b>${nWork > 1 && back?.back ? `, then ${esc(fmtLoad(e.id, back.w))}${def.u === 'kg' ? ' kg' : ''}` : ''} · ${esc(rirTxt(sg.rir))}${sg.inj ? (sg.f < 1 ? ` · ${fmt(sg.f * 100, 0)}% for the injury` : sg.inj.act === 'hold' ? ' · held for the injury' : '') : S().goal === 'grow' ? ' · overload' : ''}</p>` : ''}
     ${sg ? orderLine(w, i) : ''}
     ${meta ? `<p class="ex-meta">${meta}</p>` : ''}
     ${(() => { const ln = e.note == null ? lastExerciseNote(e.id, w.date) : null; return ln ? `<p class="ex-lastnote">Note from ${esc(fmtDate(ln.date))}: ${esc(ln.note)}</p>` : ''; })()}
-    <div class="sets"><div class="set hdr"><span>Set</span><span>${esc(u.col)}</span><span>Reps</span><span></span></div>${rows}</div>
+    <div class="sets"><div class="set hdr"><span>Set</span><span>${esc(u.col)}</span><span>Reps</span><span>Left</span></div>${rows}</div>
     ${e.note != null || ui.exNote === i ? `<div class="fl"><span class="flrow"><label for="xn${i}">Exercise note</label><button class="link dim xnrem" data-act="exnoterem" data-e="${i}">Remove note</button></span><textarea class="in exnote" id="xn${i}" data-in="exnote" data-e="${i}" placeholder="Seat height, grip, how it felt">${esc(e.note || '')}</textarea></div>` : ''}
     <div class="ex-foot"><button class="link" data-act="addset" data-e="${i}">+ Set</button>${sg && sg.w > 0 && def.u !== 'bw' ? `<button class="link dim" data-act="addwarm" data-e="${i}">+ Warm-up</button>` : ''}${e.note == null && ui.exNote !== i ? `<button class="link dim" data-act="exnote" data-e="${i}">+ Note</button>` : ''}<button class="link dim more" data-act="exmore" data-e="${i}" aria-expanded="${ui.exMore === i}" aria-label="More for ${esc(def.name)}">${ui.exMore === i ? 'Close' : 'More'}</button></div>
     ${ui.exMore === i ? exMoreHTML(w, e, i) : ''}</section>`;
@@ -772,9 +778,10 @@ function vPlan() {
     <label class="fl">Cardio minutes<input class="in" id="st_cm" inputmode="numeric" data-in="cmindef" value="${S().cardio.min}"></label>
     <label class="fl">Plate weight (kg)<input class="in" id="st_pk" inputmode="decimal" data-in="platekg" value="${S().plateKg}"></label>
     <label class="fl">Protein target (g)<input class="in" id="st_pt" inputmode="numeric" data-in="proteint" value="${S().proteinT ?? ''}" placeholder="from MacroFactor"></label>
+    <label class="fl">Rest timer<select class="in" id="st_rt" data-in="resttimer">${[['sound', 'On, with sound'], ['quiet', 'On, silent'], ['off', 'Off']].map(([v, l]) => `<option value="${v}" ${(S().restT || 'sound') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
     <label class="fl">Suggested weight and reps<select class="in" id="st_sg" data-in="suggest"><option value="1" ${S().suggest !== false ? 'selected' : ''}>On</option><option value="0" ${S().suggest === false ? 'selected' : ''}>Off</option></select></label>
   </div><p class="xs muted">Plate weight converts plate machines to kg for tonnage.</p>
-  <p class="xs muted">Aims follow Targets above. Change a lift's weight step or reps in reserve under Exercises.</p></section></section>`;
+  <p class="xs muted">Aims follow Targets above. Change a lift's weight step, reps in reserve or rest time under Exercises. The rest timer starts when you log a set.</p></section></section>`;
   }
   return h;
 }
@@ -793,7 +800,7 @@ function progressionCard() {
     ${plan ? `<div class="tblwrap"><table class="tbl goal"><thead><tr><th>Week</th><th class="n ${grow ? '' : 'act'}">Maintenance</th><th class="n ${grow ? 'act' : ''}">Overload</th><th class="n">Gain</th></tr></thead><tbody>
       ${plan.map(p => `<tr><td>Week ${p.k}</td><td class="n ${grow ? '' : 'act'}">${hold ? esc(suggestTxt(pick, hold)) : '–'}</td><td class="n ${grow ? 'act' : ''}">${esc(suggestTxt(pick, p))}</td><td class="n">+${(p.g * 100).toFixed(1)}%</td></tr>`).join('')}
     </tbody></table></div>` : ''}
-    <p class="xs muted">Both leave ${rir} rep${rir === 1 ? '' : 's'} in reserve and update from your logged sets. Overload adds reps before load.</p></section></section>`;
+    <p class="xs muted">Both aim ${rir ? `for ${rir} rep${rir === 1 ? '' : 's'} in reserve` : 'to failure'} and update from your logged sets. Overload adds reps before load.</p></section></section>`;
 }
 function exEditor(id, x) {
   return `<div class="sec"><div class="fields">
@@ -807,7 +814,8 @@ function exEditor(id, x) {
     <label class="fl full">Max set as exercise no.<input class="in" id="xe_bpos" inputmode="numeric" value="${x.bpos ?? ''}" placeholder="blank = in your usual order"></label>
     <label class="fl">Sets<input class="in" id="xe_sets" inputmode="numeric" value="${x.sets ?? ''}" placeholder="2"></label>
     <label class="fl">Weight step<input class="in" id="xe_inc" inputmode="decimal" value="${x.inc ?? ''}" placeholder="${fmt(exStep(id), 3)}"></label>
-    <label class="fl">Reps in reserve<input class="in" id="xe_rir" inputmode="numeric" value="${x.rir ?? ''}" placeholder="${exRir(id)}"></label>
+    <label class="fl">Reps in reserve<input class="in" id="xe_rir" inputmode="numeric" value="${x.rir ?? ''}" placeholder="0 = failure"></label>
+    <label class="fl">Rest (seconds)<input class="in" id="xe_rest" inputmode="numeric" value="${x.rest ?? ''}" placeholder="90"></label>
     ${x.u === 'bw' ? `<label class="fl">Body weight counted %<input class="in" id="xe_bwf" inputmode="numeric" value="${x.bwf ? Math.round(x.bwf * 100) : ''}" placeholder="0 = reps only"></label>` : ''}
     <label class="fl full">Note<input class="in left" id="xe_note" value="${esc(x.note || '')}" placeholder="optional"></label>
   </div>${x.fresh ? `<div class="btnrow"><button class="btn sm" data-act="saveex" data-id="${id}">Add exercise</button><button class="link dim" data-act="editex" data-id="">Discard</button></div></div>` // new and unsaved: one way in, one way out

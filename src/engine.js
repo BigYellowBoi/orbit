@@ -124,7 +124,9 @@ function setScore(exId, s, date) { // one number to rank sets: e1RM, or reps for
 function maxScore(exId) { const b = exDef(exId).base; return b && b.r > 0 ? setScore(exId, b, null) : 0; }
 function lixEx(exId) { // this lift's sessions in date order with their best set, plus the running best (stated max included)
   const L = lix(); if (L.ex[exId]) return L.ex[exId];
-  const list = (L.by[exId] || []).map(x => { let top = x.sets[0], sc = setScore(exId, top, x.date); for (const s of x.sets) { const v = setScore(exId, s, x.date); if (v > sc) { sc = v; top = s; } } return { date: x.date, sets: x.sets, top, sc, ctx: x.ctx, pain: x.pain, inj: x.inj }; });
+  const list = (L.by[exId] || []).map(x => { let top = x.sets[0], sc = setScore(exId, top, x.date); for (const s of x.sets) { const v = setScore(exId, s, x.date); if (v > sc) { sc = v; top = s; } } // rtop (v1.117): the set that shows the most strength once its reps left are added; top unless a set has some logged
+    let rtop = top; if (x.sets.some(s => s.q > 0)) { let rb = -1; for (const s of x.sets) { const v = setScore(exId, { ...s, r: (s.r || 0) + (s.q || 0) }, x.date); if (v > rb) { rb = v; rtop = s; } } }
+    return { date: x.date, sets: x.sets, top, rtop, sc, ctx: x.ctx, pain: x.pain, inj: x.inj }; });
   const b = exDef(exId).base, chain = cur => list.map(x => (cur = bestStep(exId, cur, x.sets, x.date))); // running best after each session (v1.50)
   const best = chain(b && b.r > 0 ? { s: b, sc: maxScore(exId), date: null } : null), logged = chain(null);
   return L.ex[exId] = { list, best, logged, pre: best.map(r => r ? r.sc : 0) };
@@ -234,7 +236,7 @@ function baseCtxNow(exId) { const d = exDef(exId); if (!(d.bpos > 0)) return usu
 function inv2(M) { const d = M[0][0] * M[1][1] - M[0][1] * M[1][0]; return Math.abs(d) < 1e-15 ? null : [[M[1][1] / d, -M[0][1] / d], [-M[1][0] / d, M[0][0] / d]]; }
 function ordSig(by) { // session-to-session noise: spread of changes between consecutive sessions in the same slot
   const d = [], t = today(); for (const id in by) { const { list } = lixEx(id), rir = exRir(id); for (let i = 1; i < list.length; i++) { const a = list[i - 1], b = list[i];
-    if (b.date >= t || a.inj || b.inj || a.ctx.L !== b.ctx.L || a.ctx.G !== b.ctx.G || diffDays(a.date, b.date) > 42) continue; const va = refScore(id, a.top, rir, a.date), vb = refScore(id, b.top, rir, b.date); if (va > 0 && vb > 0) d.push(Math.log(vb / va)); } }
+    if (b.date >= t || a.inj || b.inj || a.ctx.L !== b.ctx.L || a.ctx.G !== b.ctx.G || diffDays(a.date, b.date) > 42) continue; const va = refScore(id, a.rtop, rir, a.date), vb = refScore(id, b.rtop, rir, b.date); if (va > 0 && vb > 0) d.push(Math.log(vb / va)); } }
   if (d.length < 8) return ORD.sig0; const m = median(d); return Math.min(0.1, Math.max(0.02, 1.4826 * median(d.map(x => Math.abs(x - m))) / Math.SQRT2));
 }
 function ordLift(id, sig) { // one lift's filter; returns its evidence on (kL, kG) with the filter's own wide prior taken back out
@@ -242,7 +244,7 @@ function ordLift(id, sig) { // one lift's filter; returns its evidence on (kL, k
   for (const e of list) {
     if (e.date >= today()) break; // learns from finished days only, so today's sets don't move today's Aims
     if (e.inj) continue; // done light or in pain for an injury: says nothing about slot costs (v1.57)
-    const v = refScore(id, e.top, rir, e.date); if (!(v > 0)) continue;
+    const v = refScore(id, e.rtop, rir, e.date); if (!(v > 0)) continue;
     if (prev) P[0][0] += ORD.q * Math.max(1, diffDays(prev, e.date)); prev = e.date;
     const h = [1, -e.ctx.L, -e.ctx.G], Ph = P.map(r => r[0] * h[0] + r[1] * h[1] + r[2] * h[2]), S = h[0] * Ph[0] + h[1] * Ph[1] + h[2] * Ph[2] + sig * sig;
     const y = Math.log(v) - (h[0] * s[0] + h[1] * s[1] + h[2] * s[2]);
@@ -297,11 +299,16 @@ function exStep(exId) { // smallest load change on the equipment
   if (/cable/i.test(d.name)) return 1.25;
   return 2.5;
 }
-function exRir(exId) { const d = exDef(exId); return d.rir != null ? d.rir : (d.rest || 90) >= 150 ? 2 : 1; } // heavy compounds 2 short of failure, the rest 1
-/* Logged working sets are done short of failure (the Aim leaves the lift's reps in reserve), so their reps
-   count with that reserve added. Otherwise following the Aim exactly would read as a slightly weaker lift
-   and nudge every later Aim down. The stated max was an all-out set, so it counts as is. */
+/* v1.117: Louis takes his sets to failure, so the Aim targets failure (0 in reserve) unless a lift sets its own reserve.
+   Until v1.116 the default was 1 (2 on heavy compounds) while his sets went to failure anyway, so every past set was
+   read 1-2 reps stronger than it was. With 0 the Aim's numbers barely move (it asked for the reps he got at failure);
+   it now says so. */
+function exRir(exId) { const d = exDef(exId); return d.rir != null ? d.rir : 0; }
+/* A logged set's reps count with the reps it had left added: the set's own value (s.q, v1.117, logged with the Left
+   button on each set row) or, when none was logged, the lift's reserve (0 by default: to failure). Otherwise a set
+   stopped short would read as a weaker lift and nudge every later Aim down. The stated max was an all-out set. */
 function refScore(exId, s, rir, date) {
+  if (s && s.q != null) rir = s.q;
   if (exDef(exId).u !== 'bw') return e1rm({ w: s.w, r: (s.r || 0) + rir });
   const B = bodyKg(exId, date); return B != null ? e1rm({ w: B + (s.w || 0), r: (s.r || 0) + rir }) : (s.r || 0) + rir + (s.w || 0) / 2.5;
 }
@@ -310,7 +317,7 @@ function strengthRef(exId, before, ctx) { // current strength: median of the top
   const last = []; for (let i = n - 1; i >= 0 && last.length < 3; i--) if (!list[i].inj) last.unshift(list[i]); // sessions done light or in pain for an injury don't count (v1.57)
   for (let i = last.length - 1; i >= 0; i--) if (last[i].date < from) last.splice(i, 1);
   // each on the fresh scale first (v1.43), so sessions done in another slot count fairly, then back to where the lift sits now
-  if (last.length) { const v = last.map(x => refScore(exId, x.top, rir, x.date) / ordFactor(exId, x.ctx)).sort((a, b) => a - b), f = v[Math.floor((v.length - 1) / 2)]; return { v: f * at, fresh: f, n: last.length, top: last[last.length - 1].top }; }
+  if (last.length) { const v = last.map(x => refScore(exId, x.rtop, rir, x.date) / ordFactor(exId, x.ctx)).sort((a, b) => a - b), f = v[Math.floor((v.length - 1) / 2)]; return { v: f * at, fresh: f, n: last.length, top: last[last.length - 1].top }; }
   const b = exDef(exId).base; if (!(b && b.r > 0)) return null; const f = refScore(exId, b, 0, null) / ordFactor(exId, baseCtx(exId)); return { v: f * at, fresh: f, n: 0, top: b };
 }
 function fitLoad(exId, e, startW, date, topHit) { // load × reps leaving the lift's reserve at strength e; stays on the last load while it fits (double progression); topHit: the top of the range was already done at startW
@@ -354,7 +361,7 @@ function growStrength(exId, before, ctx) {
   let plan = base.v * (1 + rate) ** Math.max(1, Math.floor(diffDays(from, before) / 7) + 1), lastV = 0;
   const { list } = lixEx(exId), n = nBefore(list, before), rir = exRir(exId), at = ordFactor(exId, ctx || usualCtx(exId));
   for (let i = 0; i < n; i++) { const x = list[i]; if (x.date < from || x.inj) continue;
-    const v = refScore(exId, x.top, rir, x.date) / ordFactor(exId, x.ctx) * at; if (!(v > 0)) continue;
+    const v = refScore(exId, x.rtop, rir, x.date) / ordFactor(exId, x.ctx) * at; if (!(v > 0)) continue;
     plan = Math.max(plan, v * (1 + rate) ** (diffDays(x.date, before) / 7)); lastV = v; }
   const top = Math.max(cur.v, lastV);
   return { e: Math.min(Math.max(plan, cur.v * (1 + rate)), top * 1.05), cur };
