@@ -459,11 +459,12 @@ function whoopLiftMin(date) { const a = whoopActs(date, LIFT_RE); return a.lengt
 const CARDIO_RE = { Stairmaster: /stair|climb/i, Treadmill: /tread|run|walk/i };
 function whoopCardio(date, name) { // WHOOP activities matching a cardio type
   const mins = t => { const m = /^(\d{1,2}):(\d{2})/.exec(t || ''); return m ? +m[1] * 60 + +m[2] : null; };
-  const liftEnd = Math.max(-1, ...whoopActs(date, LIFT_RE).map(a => mins(a.t) != null ? mins(a.t) + (a.min || 0) : -1));
+  const ends = whoopActs(date, LIFT_RE).map(a => mins(a.t) != null ? mins(a.t) + (a.min || 0) : null).filter(v => v != null);
   const re = CARDIO_RE[name] || /cardio/i;
-  // after-lifting window: starts within 20 min of WHOOP's lifting entry ending. With no lifting entry, only named Stairmaster/treadmill activities count.
-  const near = a => liftEnd >= 0 && mins(a.t) != null && mins(a.t) >= liftEnd - 10 && mins(a.t) <= liftEnd + 20;
-  return (STATE.d[date]?.acts || []).filter(a => re.test(a.n) && (liftEnd >= 0 ? near(a) : /stair|climb|tread/i.test(a.n)));
+  // after-lifting window: starts within 20 min of any WHOOP lifting entry ending (v1.115: was only the last one, so a later auto-logged lift hid the Stairmaster after the real one).
+  // Named Stairmaster/treadmill activities always count; generic runs/walks need the window.
+  const near = a => mins(a.t) != null && ends.some(e => mins(a.t) >= e - 10 && mins(a.t) <= e + 20);
+  return (STATE.d[date]?.acts || []).filter(a => re.test(a.n) && (/stair|climb|tread/i.test(a.n) || near(a)));
 }
 function whoopCardioMin(date) { return Math.round(sum(Object.keys(CARDIO_RE).flatMap(n => whoopCardio(date, n)).map(a => a.min || 0))); }
 function autoCardio(w) { // fill cardio from WHOOP unless you've set it yourself; returns true if it changed

@@ -12,7 +12,7 @@ const core = fs.readFileSync(path.join(root, 'src/core.js'), 'utf8');
 const engineSrc = fs.readFileSync(path.join(root, 'src/engine.js'), 'utf8');
 const EXPOSE = `globalThis.E = { STATE, S, streak: typeof streak !== 'undefined' ? streak : null, today, addDays, diffDays, sessionFor, upcoming, lastFor, bestBefore, bestSet, records, hasHistory, hasRef,
   liftSeries, maintenance, strengthRef, suggest, setAim, cutCheck, progression, prsIn, setScore, e1rm, exRir, exStep, derived, xpRun: typeof xpRun !== "undefined" ? xpRun : null, XP: typeof XP !== "undefined" ? XP : null, partialFlags: typeof partialFlags !== "undefined" ? partialFlags : null, warmup: typeof warmup !== "undefined" ? warmup : null, rowAim: typeof rowAim !== "undefined" ? rowAim : null, doneSets, planWeekly, wStats, fmtSet, dayVal, scoreTxt, newWorkout, restRecord, sessDef, exDef, ordModel: typeof ordModel !== "undefined" ? ordModel : null, ordFactor: typeof ordFactor !== "undefined" ? ordFactor : null, overlap: typeof overlap !== "undefined" ? overlap : null, ctxLog: typeof ctxLog !== "undefined" ? ctxLog : null, usualCtx: typeof usualCtx !== "undefined" ? usualCtx : null, aimIn: typeof aimIn !== "undefined" ? aimIn : null, refScore, exRir, snapBase: typeof snapBase !== "undefined" ? snapBase : null, baseCtx: typeof baseCtx !== "undefined" ? baseCtx : null, moveEx: typeof moveEx !== "undefined" ? moveEx : null, injPlan: typeof injPlan !== "undefined" ? injPlan : null, injLvl: typeof injLvl !== "undefined" ? injLvl : null, injSwaps: typeof injSwaps !== "undefined" ? injSwaps : null, lixEx, movedIdx: typeof movedIdx !== "undefined" ? movedIdx : null,
-  volWeek: typeof volWeek !== 'undefined' ? volWeek : null, isFin: typeof isFin !== 'undefined' ? isFin : null, allFilled: typeof allFilled !== 'undefined' ? allFilled : null, FIN_FROM: typeof FIN_FROM !== 'undefined' ? FIN_FROM : null, weekStart,
+  volWeek: typeof volWeek !== 'undefined' ? volWeek : null, isFin: typeof isFin !== 'undefined' ? isFin : null, allFilled: typeof allFilled !== 'undefined' ? allFilled : null, FIN_FROM: typeof FIN_FROM !== 'undefined' ? FIN_FROM : null, weekStart, whoopCardio: typeof whoopCardio !== 'undefined' ? whoopCardio : null, autoCardio: typeof autoCardio !== 'undefined' ? autoCardio : null,
   bump: () => { STATE.v++; } };`;
 
 function load(engine = engineSrc) {
@@ -532,6 +532,20 @@ if (load().isFin) {
   const bwId = Object.keys(E.S().ex).find(id => E.exDef(id).u === 'bw') || 'ab_roller';
   ok(E.exDef(bwId).u === 'bw' && E.allFilled(w({ id: bwId, sets: [{ w: null, r: 12, done: true }] })), `a bodyweight lift (${bwId}) needs reps only`);
   ok(E.allFilled(w({ id: 'chest_press', sets: [] })) && E.allFilled(w()), 'a removed set or exercise counts as filled');
+}
+
+/* ---------- v1.115: a later WHOOP lift doesn't hide the cardio after the real one ---------- */
+{
+  const E = load(), d = E.today();
+  E.STATE.d[d] = { acts: [
+    { n: 'Weightlifting', t: '15:31', min: 73, str: 9 },
+    { n: 'Stairmaster', t: '16:48', min: 15, str: 6 },
+    { n: 'Weightlifting', t: '20:04', min: 21, str: 6.5 },
+    { n: 'Running', t: '21:30', min: 20, str: 5 } ] };
+  ok(E.whoopCardio(d, 'Stairmaster').length === 1, 'Stairmaster after the first lift still counts with a later lift logged');
+  ok(E.whoopCardio(d, 'Treadmill').length === 0, 'an unrelated run away from any lift stays out');
+  const w = { date: d, s: 'push2', ex: [], cardio: { name: 'Stairmaster', min: 0, done: false } };
+  E.autoCardio(w); ok(w.cardio.done && w.cardio.min === 15, 'autoCardio fills the Stairmaster');
 }
 
 console.log(`${passes} passed, ${fails} failed`);
