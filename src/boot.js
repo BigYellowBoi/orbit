@@ -500,7 +500,6 @@ const ACT = {
   goalflip: () => { S().goal = S().goal === 'grow' ? 'hold' : 'grow'; if (S().goal === 'grow') S().growFrom = today(); saveSettings(); toast(S().goal === 'grow' ? `Aim set to overload, +${fmt((S().progRate ?? 0.005) * 100, 2)}% a week` : 'Aim set to maintenance'); render(true); },
   prograte: el => { S().progRate = +el.dataset.v; if (S().goal === 'grow') S().growFrom = today(); saveSettings(); render(true); },
   update: () => { location.replace(location.pathname + '?v=' + encodeURIComponent(ui.update || Date.now())); },
-  restadj: el => RT.add(+el.dataset.v),
   restskip: () => RT.stop(),
   updlater: () => { ui.updLater = ui.update; renderUpdate(); },
   edittoday: () => { ui.editToday = true; render(true); },
@@ -854,48 +853,49 @@ function autoFold(w, e, delay) {
   }, delay || 0);
 }
 /* ============================================================
-   REST TIMER (v1.117)
-   Starts when a set is logged on today's session: the lift's rest (exercise editor, library default, else 90 s), warm-ups
-   up to 60 s, none before a drop set. A bar above the tab bar counts down with −10 / +10 / Skip; at zero it beeps (Plan →
-   Settings → Rest timer: sound, silent or off) and says go. The end time is saved, so leaving the app or reloading keeps it.
-   iOS pauses web apps in the background, so the beep only sounds with Orbit open (the screen stays on while logging).
+   REST TIMER (v1.117; counts up since v1.119)
+   Starts when a set is logged on today's session and counts up from 0, so you see how long you've rested (nothing is
+   recorded). The lift's rest (exercise editor, library default, else 90 s; warm-ups up to 60 s) is the target: the bar fills
+   toward it, and reaching it beeps once (Plan → Settings → Rest timer: sound, silent or off) and turns green, but the count
+   carries on until the next set is logged or Stop. None before a drop set. The start time is saved, so leaving the app or
+   reloading keeps it; it clears itself after 30 min. iOS pauses web apps in the background, so the beep only sounds with
+   Orbit open.
    ============================================================ */
 let rqDownAt = 0; // a Left button's pointerdown comes before the reps field's change, so a fold can wait for its tap
 document.addEventListener('pointerdown', ev => { if (ev.target.closest?.('.rq')) rqDownAt = Date.now(); }, true);
 const RT = {
-  K: 'orbit-rest', st: null, iv: null, ac: null, hideT: null,
-  load() { try { const v = JSON.parse(localStorage.getItem(this.K) || 'null'); if (v && v.end > Date.now() - 15000) { this.st = v; this.tick(); } } catch (e) {} },
+  K: 'orbit-rest', MAX: 30 * 60, st: null, iv: null, ac: null,
+  load() { try { const v = JSON.parse(localStorage.getItem(this.K) || 'null'); if (v && v.start && (Date.now() - v.start) / 1000 < this.MAX) { this.st = v; this.tick(); } else localStorage.removeItem(this.K); } catch (e) {} },
   save() { try { this.st ? localStorage.setItem(this.K, JSON.stringify(this.st)) : localStorage.removeItem(this.K); } catch (e) {} },
   secsFor(e, j) { const s = e.sets[j], d = exDef(e.id), base = d.rest > 0 ? d.rest : 90; return s.t === 'w' ? Math.min(60, base) : base; },
   fromSet(w, e, j) {
     if ((S().restT || 'sound') === 'off' || w.date !== today()) return;
     const key = w.date + '|' + e.id + '|' + j; if (this.st && this.st.key === key) return; // the same set retyped: keep counting
-    if (e.sets[j + 1]?.t === 'd') return; // a drop set follows straight on
-    const secs = this.secsFor(e, j); this.start(secs, exDef(e.id).name, key);
+    if (e.sets[j + 1]?.t === 'd') { this.stop(); return; } // a drop set follows straight on
+    this.start(this.secsFor(e, j), exDef(e.id).name, key);
   },
-  start(secs, name, key) { clearTimeout(this.hideT); this.st = { end: Date.now() + secs * 1000, total: secs, name, key, rung: false }; this.save(); this.tick(); },
-  add(d) { if (!this.st || this.st.rung) return; this.st.end += d * 1000; this.st.total = Math.max(this.st.total + d, 1); if (this.st.end <= Date.now()) { this.stop(); return; } this.save(); this.tick(); },
-  stop() { clearTimeout(this.hideT); this.st = null; this.save(); this.tick(); },
-  left() { return this.st ? Math.ceil((this.st.end - Date.now()) / 1000) : 0; },
+  start(secs, name, key) { this.st = { start: Date.now(), target: secs, name, key, rung: false }; this.save(); this.tick(); },
+  stop() { this.st = null; this.save(); this.tick(); },
+  el() { return this.st ? Math.max(0, Math.floor((Date.now() - this.st.start) / 1000)) : 0; },
   tick() {
     const st = this.st; if (!st) { clearInterval(this.iv); this.iv = null; $('#restt')?.remove(); return; }
     if (!this.iv) this.iv = setInterval(() => this.tick(), 250);
-    const left = this.left();
-    if (left <= 0 && !st.rung) { st.rung = true; this.save(); if (Date.now() - st.end < 5000) this.ring(); this.hideT = setTimeout(() => this.stop(), 8000); }
-    this.draw(Math.max(0, left));
+    const el = this.el();
+    if (el >= this.MAX) { this.stop(); return; }
+    if (el >= st.target && !st.rung) { st.rung = true; this.save(); if (el - st.target < 5) this.ring(); }
+    this.draw(el);
   },
-  draw(left) {
+  draw(secs) {
     let el = $('#restt');
     if (!el) { el = document.createElement('div'); el.id = 'restt'; el.className = 'restt'; el.setAttribute('role', 'timer');
-      el.innerHTML = `<i class="rtbar"></i><div class="rtt"><span class="rtl"></span><b class="rtn"></b></div><button class="rtb" data-act="restadj" data-v="-10" aria-label="10 seconds less">−10</button><button class="rtb" data-act="restadj" data-v="10" aria-label="10 seconds more">+10</button><button class="rtb skip" data-act="restskip">Skip</button>`;
+      el.innerHTML = `<i class="rtbar"></i><div class="rtt"><span class="rtl"></span><b class="rtn"></b></div><button class="rtb skip" data-act="restskip">Stop</button>`;
       document.body.appendChild(el); }
-    const st = this.st, done = st.rung, txt = done ? 'Go' : `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+    const st = this.st, done = secs >= st.target, txt = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
     el.classList.toggle('done', done);
     const n = el.querySelector('.rtn'); if (n.textContent !== txt) n.textContent = txt;
-    const l = done ? `Rest over · ${st.name}` : `Rest · ${st.name}`, ll = el.querySelector('.rtl'); if (ll.textContent !== l) ll.textContent = l;
-    el.querySelector('.rtbar').style.transform = `scaleX(${done ? 0 : Math.min(1, Math.max(0, (st.end - Date.now()) / (st.total * 1000)))})`;
-    const sk = el.querySelector('.skip'); if (sk.textContent !== (done ? 'OK' : 'Skip')) sk.textContent = done ? 'OK' : 'Skip';
-    el.querySelectorAll('[data-act="restadj"]').forEach(b => { b.hidden = done; });
+    const t = `${Math.floor(st.target / 60)}:${String(st.target % 60).padStart(2, '0')}`;
+    const l = `Rest · ${st.name} · ${t}`, ll = el.querySelector('.rtl'); if (ll.textContent !== l) ll.textContent = l;
+    el.querySelector('.rtbar').style.transform = `scaleX(${Math.min(1, (Date.now() - st.start) / (st.target * 1000))})`;
   },
   unlock() { // iOS lets a page make sound only after a tap: make the audio context on the first one
     if (this.ac) { if (this.ac.state === 'suspended') this.ac.resume().catch(() => {}); return; }

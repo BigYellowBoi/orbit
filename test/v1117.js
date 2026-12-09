@@ -28,24 +28,23 @@ const ok = (c, msg) => { if (c) passes++; else { fails++; console.log('FAIL', ms
   ok((await p.textContent('#row0_0 .rq')).trim() === '1', 'button shows 1');
   ok(!!(await p.$('#restt')), 'logging a set starts the rest timer');
   const rest0 = await p.evaluate(() => exDef(STATE.w[today()].ex[0].id).rest || 90);
-  const left = await p.evaluate(() => RT.left());
-  ok(left <= rest0 && left >= rest0 - 2, `timer runs the lift's rest (${left} of ${rest0})`);
+  ok(await p.evaluate(r => RT.el() <= 2 && RT.st.target === r, rest0), `timer counts up from 0 toward the lift's rest (${rest0})`);
   for (let k = 0; k < 4; k++) await p.tap('#row0_0 .rq');
   ok(await p.evaluate(() => { const b = document.querySelector('#row0_0 .rq'), r = b.getBoundingClientRect(), t = document.createRange(); t.selectNodeContents(b); const c = t.getBoundingClientRect(); return getComputedStyle(b).display !== 'grid' && Math.abs((c.left + c.right) / 2 - (r.left + r.right) / 2) < 2; }), 'Left text stays centred after cycling');
   ok(await p.evaluate(() => !document.querySelector('.rq.set')), 'Left button never takes the set-row class');
   ok((await set(0, 0)).q === 0 && (await p.textContent('#row0_0 .rq')).trim() === 'F', 'cycles round to F (0)');
 
-  // timer controls
-  await p.tap('#restt [data-v="10"]'); ok(await p.evaluate(() => RT.left()) > left + 5, '+10 adds time');
-  await p.tap('#restt [data-v="-10"]'); await p.tap('#restt [data-v="-10"]'); ok(await p.evaluate(() => RT.left()) < left, '−10 takes time off');
-  await p.evaluate(() => { RT.st.end = Date.now() + 300; RT.save(); }); await p.waitForTimeout(700);
-  ok(await p.evaluate(() => document.querySelector('#restt')?.classList.contains('done')), 'reaching zero shows Go');
-  await p.tap('#restt .skip'); ok(!(await p.$('#restt')), 'OK closes it');
+  // counts up past the target (v1.119)
+  await p.evaluate(() => { RT.st.start = Date.now() - (RT.st.target + 3) * 1000; RT.save(); }); await p.waitForTimeout(700);
+  ok(await p.evaluate(() => document.querySelector('#restt')?.classList.contains('done') && RT.el() > RT.st.target), 'past the target: green and still counting');
+  ok(!(await p.$('#restt [data-act="restadj"]')), 'no ±10 buttons');
+  await p.tap('#restt .skip'); ok(!(await p.$('#restt')), 'Stop closes it');
 
-  // reload keeps a running timer
-  await p.evaluate(() => RT.start(80, 'Test', 'k')); await p.reload(); await p.waitForFunction(() => typeof RT === 'object');
-  ok(!!(await p.$('#restt')) && await p.evaluate(() => RT.left()) > 70, 'a running timer survives a reload');
-  await p.evaluate(() => RT.stop());
+  // reload keeps a running timer, including one past its target
+  await p.evaluate(() => { RT.start(80, 'Test', 'k'); RT.st.start -= 120000; RT.save(); }); await p.reload(); await p.waitForFunction(() => typeof RT === 'object');
+  ok(!!(await p.$('#restt')) && await p.evaluate(() => RT.el()) >= 120, 'a timer past its target survives a reload');
+  await p.evaluate(() => { RT.st.start = Date.now() - 31 * 60000; RT.tick(); });
+  ok(!(await p.$('#restt')), 'clears itself after 30 min');
 
   // drop set next: no timer; off setting: no timer
   await p.evaluate(() => { S().rotOverride = { id: 'push1', from: today() }; const w = STATE.w[today()]; w.ex[1].sets[1].t = 'd'; saveW(w.date); render(true); });
