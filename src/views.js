@@ -144,7 +144,7 @@ function stripHTML() { // the next days; tap one to plan it as a rest day (or un
   }
   if (ui.restPlanOpen) h += `<section class="card"><div class="card-h"><h2>Planned rest days</h2></div>
     ${later.length ? `<div class="chips">${later.map(d => `<span class="pill plain restchip">${esc(lab(d))}<button class="ed-x sm" data-act="restoff" data-date="${d}" aria-label="Remove rest on ${esc(lab(d))}">${ICON.x}</button></span>`).join('')}</div>` : '<p class="xs muted">None yet.</p>'}
-    <label class="fl">Add a day<input class="in" type="date" id="restadd" data-in="restadd" min="${STATE.w[t] && !emptyW(STATE.w[t]) ? addDays(t, 1) : t}"></label>
+    <div class="restadd"><label class="fl">Add a day<input class="in" type="date" id="restadd" data-in="restadd" value="${ui.restDraft || ''}" min="${STATE.w[t] && !emptyW(STATE.w[t]) ? addDays(t, 1) : t}"></label><button class="btn" data-act="restaddgo" ${ui.restDraft ? '' : 'disabled'}>Add</button></div>
     <p class="xs muted">Tap a day above for this week, or pick any date here. On a planned rest day the rotation waits, so the sessions after it move back a day. If a rest slot from your rotation is due that day, the planned rest just fills it.</p></section>`;
   return h + `</section>`;
 }

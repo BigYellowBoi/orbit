@@ -378,6 +378,7 @@ textarea.in { text-align: left; font-size: 15px; min-height: 76px; padding: 10px
 .fl { font-size: 12.5px; color: var(--ink-3); display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 .fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px; }
 .fields .full { grid-column: 1 / -1; }
+.restadd { display: flex; gap: 10px; align-items: flex-end; } .restadd .fl { flex: 1; } .restadd .btn { flex: none; min-height: 44px; } .restadd .btn:disabled { opacity: .4; }
 
 /* logging */
 .dnav { display: flex; align-items: center; gap: 8px; }
@@ -1038,7 +1039,7 @@ function emptyData() { return { settings: defaultSettings(), w: {}, d: {}, v: 0 
 /* ============================================================
    STATE
    ============================================================ */
-const APP_VERSION = '1.119'; // from VERSION, filled in by tools/build.sh
+const APP_VERSION = '1.120'; // from VERSION, filled in by tools/build.sh
 const verNum = v => String(v).split('.').map(Number); // compare 1.10 > 1.9 properly
 const newerVer = (a, b) => { const x = verNum(a), y = verNum(b); for (let i = 0; i < Math.max(x.length, y.length); i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
 const STATE = emptyData();
@@ -2883,7 +2884,7 @@ function stripHTML() { // the next days; tap one to plan it as a rest day (or un
   }
   if (ui.restPlanOpen) h += `<section class="card"><div class="card-h"><h2>Planned rest days</h2></div>
     ${later.length ? `<div class="chips">${later.map(d => `<span class="pill plain restchip">${esc(lab(d))}<button class="ed-x sm" data-act="restoff" data-date="${d}" aria-label="Remove rest on ${esc(lab(d))}">${ICON.x}</button></span>`).join('')}</div>` : '<p class="xs muted">None yet.</p>'}
-    <label class="fl">Add a day<input class="in" type="date" id="restadd" data-in="restadd" min="${STATE.w[t] && !emptyW(STATE.w[t]) ? addDays(t, 1) : t}"></label>
+    <div class="restadd"><label class="fl">Add a day<input class="in" type="date" id="restadd" data-in="restadd" value="${ui.restDraft || ''}" min="${STATE.w[t] && !emptyW(STATE.w[t]) ? addDays(t, 1) : t}"></label><button class="btn" data-act="restaddgo" ${ui.restDraft ? '' : 'disabled'}>Add</button></div>
     <p class="xs muted">Tap a day above for this week, or pick any date here. On a planned rest day the rotation waits, so the sessions after it move back a day. If a rest slot from your rotation is due that day, the planned rest just fills it.</p></section>`;
   return h + `</section>`;
 }
@@ -4794,7 +4795,8 @@ const ACT = {
   hsweek: el => { ui.hsOff = Math.max(0, (ui.hsOff || 0) + +el.dataset.d); render(true); }, // 1 = a week further back
   hstrend: el => { navOpen('trend', { m: el.dataset.m, d: today() }); ui.per = '6M'; render(true); }, // WHOOP's View trend: six months
   partial: el => { const d = el.dataset.date, v = el.dataset.v === '1', m = S().partial = S().partial || {}; if (m[d] === v) delete m[d]; else m[d] = v; saveSettings(); render(true); }, // tap the chosen answer again to clear it
-  restplan: () => { ui.restPlanOpen = !ui.restPlanOpen; ui.restPick = null; render(true); },
+  restplan: () => { ui.restPlanOpen = !ui.restPlanOpen; ui.restPick = null; ui.restDraft = null; render(true); },
+  restaddgo: () => { const v = $('#restadd')?.value || ui.restDraft; ui.restDraft = null; if (v) setRest(v, true); },
   picktoday: () => { ui.pickSess = 'today'; render(true); },
   setnext: el => { S().rotOverride = { id: el.dataset.id, from: today() }; if (S().sessSwap) delete S().sessSwap[today()]; ui.pickSess = null; saveSettings(); render(true); },
   picksess: el => { ui.pickSess = el.dataset.id; render(true); },
@@ -5018,7 +5020,7 @@ function setSwap(date, id) { // v1.70: a different session on one day ahead (id 
   toast(id ? `${esc(sessDef(id).name)} on ${esc(fmtDow(date))} ${esc(fmtDate(date))}` : 'Back to your rotation'); render(true);
 }
 const INP = {
-  restadd: el => { if (el.value) setRest(el.value, true); },
+  restadd: el => { ui.restDraft = el.value || null; const b = $('[data-act="restaddgo"]'); if (b) b.disabled = !el.value; }, // v1.120: iOS fills today and fires change as its picker opens, so the pick waits for Add (no re-render here, or the picker closes)
   injstart: el => { if (ui.injForm) ui.injForm.start = el.value; },
   injnote: el => { if (ui.injForm) ui.injForm.note = el.value; },
   injadd: el => { const i = S().inj?.[el.dataset.id], id = el.value; if (!i || !id) return; i.ex = { ...(i.ex || {}), [id]: 'adj' }; saveSettings(); toast(`${esc(exDef(id).name)} added`); render(true); },
