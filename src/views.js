@@ -317,8 +317,11 @@ function readLogHTML(w) { // a past day's log to look at: nothing here can be ch
 /* Add exercise (v1.36): a searchable list ranked for the day: the session's own muscles, then muscles its lifts also work
    and the same movement pattern (push, pull, legs), then abs, then the rest; most recently used first within each. */
 // PATTERN (push, pull, legs by muscle) lives in engine.js since v1.57
-function pickerHTML(w) {
-  if (!ui.pick) return `<button class="btn ghost wide" data-act="pickopen">+ Exercise</button>`;
+function pickerHTML(w) { // v1.122: the list opens as a sheet over the page (renderPick in boot.js); the log only holds the button
+  pickFor = w;
+  return `<button class="btn ghost wide" data-act="pickopen">+ Exercise</button>`;
+}
+function pickSheetHTML(w) {
   const inW = new Set(w.ex.map(e => e.id)), sd = sessDef(w.s);
   const ids = [...(sd?.items || []).map(it => it.ex), ...w.ex.map(e => e.id)];
   const G = new Set(ids.map(id => exDef(id).g)), G2 = new Set(ids.flatMap(id => exDef(id).g2 || SECONDARY[id] || []));
@@ -330,10 +333,10 @@ function pickerHTML(w) {
   all.forEach(r => { r.day = r.k <= 1; });
   const row = r => `<li data-q="${esc(exHay(r.x))}"><button data-act="addexid" data-id="${r.id}"><span>${esc(r.x.name)}</span><small>${esc(GROUPS[r.x.g] || '')}${r.u ? ` · last ${esc(fmtDate(r.u))}` : ''}</small></button></li>`;
   const day = all.filter(r => r.day), rest = all.filter(r => !r.day);
-  return `<section class="card pick"><div class="card-h"><h2>Add exercise</h2><button class="link dim" data-act="pickopen">Close</button></div>
+  return `<div class="psheet" role="dialog" aria-modal="true" aria-label="Add exercise"><div class="ps-h"><h3>Add exercise</h3><button class="link dim" data-act="pickopen">Close</button></div>
     <div class="srch">${ICON.search}<input class="in left" id="pickq" type="text" inputmode="search" enterkeyhint="search" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Search by name or muscle" aria-label="Search exercises" value="${esc(ui.pick.q || '')}"></div>
     <ul class="picklist">${day.length ? `<li class="pg">For ${esc(sessName(w))}</li>${day.map(row).join('')}` : ''}${rest.length ? `<li class="pg">Everything else</li>${rest.map(row).join('')}` : ''}</ul>
-    <p class="xs muted pickempty" hidden>No match.</p></section>`;
+    <p class="xs muted pickempty" hidden>No match.</p></div>`;
 }
 function exHistHTML(exId, before) { // the last few sessions of a lift, for a quick look mid-workout
   const rows = [];

@@ -237,7 +237,7 @@ function keepAnchor(change) {
 function render(force) {
   if (!force && (editingInView() || drag)) { pendingRender = true; return; } // a background update waits for the drag to end
   pendingRender = false;
-  const v = $('#view'), y = scrollY0(), snap = !force && ui.tab === render.tab ? liveSnap() : null; CHART_REG.clear(); render.tab = ui.tab;
+  const v = $('#view'), y = scrollY0(), snap = !force && ui.tab === render.tab ? liveSnap() : null; CHART_REG.clear(); render.tab = ui.tab; pickFor = null;
   if (snap) keepAnchor(() => { morphHTML(v, (VIEWS[ui.tab] || vToday)()); drawCharts(v); }); // a background re-render of the same screen: patch in place
   else {
     v.style.minHeight = v.offsetHeight + 'px'; // hold the page height while the view is swapped, so the scroll position can't be clamped
@@ -249,7 +249,7 @@ function render(force) {
   v.classList.toggle('cols', ['strength', 'body', 'data'].includes(ui.tab) || (ui.tab === 'today' && !(STATE.w[today()] && (!STATE.w[today()].fin || ui.editToday)) && !ui.dayOff)); // two columns on wide screens (CSS decides when)
   document.querySelectorAll('.tabs [data-tab]').forEach(b => b.setAttribute('aria-current', b.dataset.tab === ({ log: 'history', friends: 'history', injuries: 'today', ...Object.fromEntries(NAV_SCREENS.map(k => [k, 'today'])), healthspan: 'body' }[ui.tab] || ui.tab) ? 'page' : 'false'));
   const g = $('#gear'); g.setAttribute('aria-current', ui.tab === 'data' ? 'page' : 'false'); g.setAttribute('aria-label', ui.tab === 'data' ? 'Back' : 'Settings: sync, imports and backups');
-  renderSync(); renderMark(); renderUpdate(); renderFab(); renderReorder(); renderDaybar(); renderHback(); renderHsMini(); layoutRfx();
+  renderSync(); renderMark(); renderUpdate(); renderFab(); renderReorder(); renderDaybar(); renderHback(); renderHsMini(); layoutRfx(); renderPick();
   fadeCheck();
   if (ui.tab === 'history' && (ui.histQ || ui.histS)) filterHist(); if (ui.pick && ui.pick.q) filterPick(); // in-place filters survive a re-render
   if (snap) flashChanged(snap);
@@ -593,7 +593,7 @@ const ACT = {
     ui.delArm = Date.now(); el.textContent = 'Tap again to delete'; el.classList.add('armed');
     setTimeout(() => { if (Date.now() - ui.delArm >= 2900) { ui.delArm = 0; el.textContent = 'Delete this session'; el.classList.remove('armed'); } }, 3000); },
   addexid: el => { const id = el.dataset.id, w = logW(); if (!id || !w) return; w.ex.push({ id, sets: prefill(id, defSets(id), w.date) }); ui.pick = null; saveW(w.date); render(true); reveal('#ex' + (w.ex.length - 1)); },
-  pickopen: () => { ui.pick = ui.pick ? null : { q: '' }; render(true); if (ui.pick) setTimeout(() => $('#pickq')?.focus(), 30); },
+  pickopen: () => { ui.pick = ui.pick ? null : { q: '' }; render(true); if (ui.pick) $('#pickq')?.focus(); }, // focused inside the tap, so iOS raises the keyboard
   per: el => { ui.per = el.dataset.v; ui.off = 0; render(true); },
   poff: el => { ui.off = Math.max(ui.tab === 'trend' ? -60 : 0, (ui.off || 0) + +el.dataset.n); render(true); }, // the Trend screen can start on a past week
   reorder: () => { if (ui.reo) return ACT.reodone(); ui.reo = { tab: ui.tab, cards: cardOrder(ui.tab, CARD_KEYS[ui.tab] || []), cols: wkCols() }; resetScroll(); render(true); },
@@ -1016,12 +1016,31 @@ function filterHist() { // History search and session filter, in place; a week h
 document.addEventListener('input', ev => { if (ev.target.id === 'hq') { ui.histQ = ev.target.value; filterHist(); } });
 function filterPick() { // in place, so the keyboard stays up; a group label hides when none of its rows match
   const q = ui.pick?.q || ''; let any = false, lab = null, labAny = false;
-  const pl = $('.picklist'); if (pl && q && !pl.style.minHeight) pl.style.minHeight = pl.offsetHeight + 'px'; // v1.121: hold the list's height while filtering, so the page under the keyboard doesn't shrink and jump
   const done = () => { if (lab) lab.hidden = !labAny; };
   document.querySelectorAll('.picklist > li').forEach(li => { if (li.classList.contains('pg')) { done(); lab = li; labAny = false; return; } const hit = exMatch(li.dataset.q || '', q); li.hidden = !hit; if (hit) { any = true; labAny = true; } });
   done(); const e = $('.pickempty'); if (e) e.hidden = any;
 }
 document.addEventListener('input', ev => { if (ev.target.id === 'pickq' && ui.pick) { ui.pick.q = ev.target.value; filterPick(); } });
+/* v1.122: Add exercise is a sheet on <body>, outside #view. In the page, the search field lost the keyboard on his iPhone
+   about a second after it came up (screen recording, 10 Dec 2026; not reproducible in Chromium). Out here no render of the
+   log, fold or layout change under it can touch the field: the sheet is built once when opened and only removed on close. */
+let pickFor = null; // the log whose + Exercise button the last render drew (set by pickerHTML)
+function renderPick() {
+  const bg = $('#picksheet'), w = ui.pick && pickFor;
+  if (!w) { if (bg) { bg.remove(); pickKb(false); } return; }
+  if (bg && bg.dataset.d === w.date) return; // already open: left alone, so the search keeps its keyboard
+  bg?.remove();
+  const el = document.createElement('div'); el.id = 'picksheet'; el.className = 'psheet-bg'; el.dataset.d = w.date;
+  el.innerHTML = pickSheetHTML(w); document.body.appendChild(el);
+  el.addEventListener('click', ev => { if (ev.target === el) { ui.pick = null; el.remove(); pickKb(false); } }); // a tap above the sheet closes it
+  pickKb(true); if (ui.pick.q) filterPick();
+}
+function pickKb(on) { // keep the sheet's bottom on the keyboard's top, so the whole list stays reachable
+  const vv = window.visualViewport; if (!vv) return;
+  const f = pickKb.f || (pickKb.f = () => { const s = $('#picksheet'); if (s) s.style.setProperty('--kb', Math.max(0, innerHeight - vv.height - vv.offsetTop) + 'px'); });
+  vv.removeEventListener('resize', f); vv.removeEventListener('scroll', f); if (on) { vv.addEventListener('resize', f); vv.addEventListener('scroll', f); f(); }
+}
+document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && $('#picksheet')) { ui.pick = null; $('#picksheet').remove(); pickKb(false); } });
 document.addEventListener('keydown', ev => { if (ev.key === 'Enter' && ev.target.id === 'exq') { ev.preventDefault(); ev.target.blur(); } });
 document.addEventListener('input', ev => { const el = ev.target; if (el.matches?.('select[data-in="swapex"]')) INP.swapex(el); }); // iOS: act on the pick itself; the re-render detaches the select, so its later change event goes nowhere
 document.addEventListener('change', ev => { const el = ev.target.closest('[data-in]'); if (!el) return; if (el === flushedEl) { flushedEl = null; return; } const f = INP[el.dataset.in]; if (f) f(el); });

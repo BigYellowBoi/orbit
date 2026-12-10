@@ -403,6 +403,12 @@ button.sn { border: 0; background: transparent; padding: 0; min-height: 44px; te
 .fl > span { color: var(--ink-3); }
 .delw.armed { font-weight: 600; }
 /* exercise picker */
+.psheet-bg { position: fixed; inset: 0; z-index: 900; background: rgba(0, 0, 0, .62); }
+.psheet { position: absolute; left: 0; right: 0; top: calc(env(safe-area-inset-top, 0px) + 56px); bottom: var(--kb, 0px); max-width: 640px; margin: 0 auto; display: flex; flex-direction: column; box-sizing: border-box; padding: 14px 16px 0; border-radius: 22px 22px 0 0; background: var(--card-bg); border: 1px solid var(--card-line); border-bottom: 0; }
+.psheet .ps-h { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.psheet .ps-h h3 { margin: 0; font: 700 12px var(--f-body); letter-spacing: .1em; text-transform: uppercase; color: var(--ink); }
+.psheet .picklist { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px)); }
+.psheet .pickempty { padding: 8px 2px; }
 .picklist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .picklist .pg { font-family: var(--f-body); font-weight: 700; font-size: 11.5px; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-3); padding: 12px 0 4px; }
 .picklist .pg:first-child { padding-top: 4px; }
