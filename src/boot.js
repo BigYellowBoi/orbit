@@ -914,7 +914,10 @@ const RT = {
         o.connect(g).connect(ac.destination); o.start(t0 + dt); o.stop(t0 + dt + 0.2); }); } catch (e) {}
   },
 };
-document.addEventListener('pointerdown', () => RT.unlock(), true);
+/* v1.123: the audio is only woken by a tap on a set row's buttons (steppers, Left), never on a text field. Waking it on every
+   tap started an iOS audio session as he tapped the Add exercise search (AirPods and music playing), and the keyboard dropped
+   about a second later, which began with the timer (v1.117). */
+document.addEventListener('pointerdown', ev => { const t = ev.target; if ((S().restT || 'sound') !== 'sound' || !t.closest?.('.set') || t.closest('input, textarea, select')) return; RT.unlock(); }, true);
 function kbUp() { const a = document.activeElement; return !!a && (a.tagName === 'TEXTAREA' || (a.tagName === 'INPUT' && !/^(checkbox|radio|button|submit|file|range|date|time)$/.test(a.type))); }
 document.addEventListener('focusin', () => { if (RT.st && kbUp()) $('#restt')?.remove(); });
 document.addEventListener('focusout', () => setTimeout(() => { if (RT.st && !kbUp()) RT.tick(); }, 0));
