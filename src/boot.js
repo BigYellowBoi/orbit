@@ -491,12 +491,12 @@ const ACT = {
   openlog: el => { ui.logDate = el.dataset.d; ui.logEdit = null; go('log'); },
   logedit: () => { ui.logEdit = ui.logDate; render(true); }, // v1.46: past logs open read-only; Edit unlocks, Save locks again
   logsave: () => {
-    flushField();
+    flushField(); RT.stop();
     const d = ui.logDate; if (dropEmpty(d)) { toast('Nothing logged, so the session wasn’t kept'); go('history'); return; }
     if (STATE.w[d] && !STATE.w[d].fin && d < today()) { STATE.w[d].fin = true; saveW(d); } // a past day is finished work (v1.67)
     ui.logEdit = null; ui.exNote = null; ui.exHist = null; ui.exMore = null; ui.pick = null; toast('Saved'); render(true);
   },
-  logkeep: () => { flushField(); const w = logW(); if (w) saveW(w.date); ui.editToday = !!w && !w.fin; toast(w && !w.fin ? 'Saved, still in progress' : 'Saved'); render(true); }, // v1.67: not every set is filled yet
+  logkeep: () => { flushField(); RT.stop(); const w = logW(); if (w) saveW(w.date); ui.editToday = !!w && !w.fin; toast(w && !w.fin ? 'Saved, still in progress' : 'Saved'); render(true); }, // v1.67: not every set is filled yet
   goal: el => { if (el.dataset.v === 'grow' && S().goal !== 'grow') S().growFrom = today(); S().goal = el.dataset.v; saveSettings(); render(true); },
   goalflip: () => { S().goal = S().goal === 'grow' ? 'hold' : 'grow'; if (S().goal === 'grow') S().growFrom = today(); saveSettings(); toast(S().goal === 'grow' ? `Aim set to overload, +${fmt((S().progRate ?? 0.005) * 100, 2)}% a week` : 'Aim set to maintenance'); render(true); },
   prograte: el => { S().progRate = +el.dataset.v; if (S().goal === 'grow') S().growFrom = today(); saveSettings(); render(true); },
@@ -614,6 +614,7 @@ const ACT = {
   },
   logdone: () => {
     const a = document.activeElement; if (a && a.blur) a.blur(); // make sure the last edit is saved
+    RT.stop(); // v1.121: the session is over
     if (dropEmpty(ui.logDate || today())) { toast('Nothing logged, so the session wasn’t kept'); ui.editToday = false; if (ui.tab === 'today') { resetScroll(); render(true); } else go('history'); return; }
     const w = logW(); if (w && !w.rest) { const st = wStats(w); toast(`${esc(sessName(w))} saved · ${st.sets} set${st.sets === 1 ? '' : 's'}`); }
     if (ui.tab === 'today') { if (w) { w.fin = true; saveW(w.date); } ui.editToday = false; ui.justDone = true; resetScroll(); render(true); } else go('history');
@@ -873,6 +874,7 @@ const RT = {
     if ((S().restT || 'sound') === 'off' || w.date !== today()) return;
     const key = w.date + '|' + e.id + '|' + j; if (this.st && this.st.key === key) return; // the same set retyped: keep counting
     if (e.sets[j + 1]?.t === 'd') { this.stop(); return; } // a drop set follows straight on
+    if (allFilled(w)) { this.stop(); return; } // v1.121: the last set of the session, nothing left to rest for
     this.start(this.secsFor(e, j), exDef(e.id).name, key);
   },
   start(secs, name, key) { this.st = { start: Date.now(), target: secs, name, key, rung: false }; this.save(); this.tick(); },
@@ -884,6 +886,7 @@ const RT = {
     const el = this.el();
     if (el >= this.MAX) { this.stop(); return; }
     if (el >= st.target && !st.rung) { st.rung = true; this.save(); if (el - st.target < 5) this.ring(); }
+    if (kbUp()) { $('#restt')?.remove(); return; } // v1.121: no fixed bar redrawn 4x a second under the keyboard (it made typing jumpy)
     this.draw(el);
   },
   draw(secs) {
@@ -912,6 +915,9 @@ const RT = {
   },
 };
 document.addEventListener('pointerdown', () => RT.unlock(), true);
+function kbUp() { const a = document.activeElement; return !!a && (a.tagName === 'TEXTAREA' || (a.tagName === 'INPUT' && !/^(checkbox|radio|button|submit|file|range|date|time)$/.test(a.type))); }
+document.addEventListener('focusin', () => { if (RT.st && kbUp()) $('#restt')?.remove(); });
+document.addEventListener('focusout', () => setTimeout(() => { if (RT.st && !kbUp()) RT.tick(); }, 0));
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && RT.st) RT.tick(); });
 function setInput(el, final, foldDelay) {
   const w = logW(); if (!w) return; const i = +el.dataset.e, j = +el.dataset.s, e = w.ex[i], s = e?.sets[j]; if (!s) return;
@@ -1010,6 +1016,7 @@ function filterHist() { // History search and session filter, in place; a week h
 document.addEventListener('input', ev => { if (ev.target.id === 'hq') { ui.histQ = ev.target.value; filterHist(); } });
 function filterPick() { // in place, so the keyboard stays up; a group label hides when none of its rows match
   const q = ui.pick?.q || ''; let any = false, lab = null, labAny = false;
+  const pl = $('.picklist'); if (pl && q && !pl.style.minHeight) pl.style.minHeight = pl.offsetHeight + 'px'; // v1.121: hold the list's height while filtering, so the page under the keyboard doesn't shrink and jump
   const done = () => { if (lab) lab.hidden = !labAny; };
   document.querySelectorAll('.picklist > li').forEach(li => { if (li.classList.contains('pg')) { done(); lab = li; labAny = false; return; } const hit = exMatch(li.dataset.q || '', q); li.hidden = !hit; if (hit) { any = true; labAny = true; } });
   done(); const e = $('.pickempty'); if (e) e.hidden = any;
