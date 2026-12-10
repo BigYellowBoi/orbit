@@ -48,6 +48,9 @@ ok(day.activity_details.length === 1 && JSON.stringify(Object.keys(day.activity_
 ok(f.c.includes('\n "activities"'), 'indent 1 like the Python');
 ok(r.requests < 45, 'within the request budget (' + r.requests + ')');
 ok(tokCalls === 1, 'one token exchange');
+{ const dy = JSON.parse(repo[`orbit/dy/${today.slice(0, 7)}.json`]?.c || '{"items":{}}').items; // v1.124
+  ok(dy[today]?.g && dy[today].g.rhr === 43 && dy[today].g.acts?.[0]?.n === 'Strength', 'Garmin day mapped into orbit/dy as g');
+  const ym = new Set(r.wrote.map(d => d.slice(0, 7))).size; ok(Object.keys(repo).filter(k => k.startsWith('orbit/dy/')).length === ym, 'one orbit/dy file per month touched'); }
 
 console.log('quiet run');
 const puts0 = ghPuts; r = await (await W.fetch(new Request('https://w/garmin?key=k3y'), env, { waitUntil() { } })).json();
@@ -58,6 +61,7 @@ console.log('change today');
 rhr = 41; r = await (await W.fetch(new Request('https://w/garmin?key=k3y'), env, { waitUntil() { } })).json();
 ok(JSON.stringify(r.wrote) === JSON.stringify([today, (() => { const d = new Date(today + 'T00:00:00Z'); return d; })() && r.wrote[1]].filter(Boolean)) || r.wrote.includes(today), 'changed days rewritten');
 ok(JSON.parse(repo[`orbit/garmin/raw/${today}.json`].c).summary.data[0].heartRate.restingValue === 41, 'new value in the file');
+ok(JSON.parse(repo[`orbit/dy/${today.slice(0, 7)}.json`].c).items[today].g.rhr === 41, 'g follows the new raw file');
 
 console.log('scheduled routing');
 let ran = []; const ctx = { waitUntil(p) { ran.push(p); } };

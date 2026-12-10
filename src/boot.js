@@ -441,6 +441,16 @@ function sweepCardio() { // WHOOP's cardio often lands after a session is done (
   const from = addDays(today(), -14);
   for (const w of Object.values(STATE.w)) if (w.date >= from && STATE.d[w.date]?.acts && autoCardio(w)) saveW(w.date);
 }
+/* v1.124 WHOOP → Garmin: from GARMIN_M.P.from (13 Dec 2026) Orbit fills WHOOP's day fields from Garmin (`g`, written by the
+   sync helper) on days WHOOP didn't score: converted HRV/RHR/resp/sleep, sleep need, consistency and performance, Recovery
+   and Strain from his fitted models (src/garmin.js). Filled keys are listed in `gk` with `src: 'g'`, recomputed from scratch
+   whenever data changes, and synced like any edit, so other devices and the widget see the same numbers. */
+function sweepGarmin() {
+  if (typeof GARMIN_M === 'undefined') return 0;
+  const f = GARMIN_M.gfill(STATE.d, d => STATE.w[d]?.s || null, today()); let n = 0;
+  for (const d in f) { const cur = STATE.d[d] || {}, x = { ...cur }; for (const k of cur.gk || []) delete x[k]; delete x.gk; delete x.src; STATE.d[d] = f[d] ? { ...x, ...f[d] } : x; changed('dy', d); n++; }
+  return n;
+}
 function sweepEmpty() { for (const d of Object.keys(STATE.w)) if (d < today()) dropEmpty(d); } // sessions started and never used on earlier days
 function dropEmpty(date) { if (emptyW(STATE.w[date])) { delete STATE.w[date]; saveW(date); return true; } return false; }
 function injReturn() { // back to where an injury was logged from (a log card mid-workout), else the Injuries list
@@ -1067,5 +1077,5 @@ document.addEventListener('keydown', ev => {
   const h = (location.hash || '').slice(1), hh = h === 'trends' ? 'body' : h; if (VIEWS[hh] && hh !== 'log') ui.tab = hh;
   render(true); top(); requestAnimationFrame(top); RT.load(); // a rest timer running before a reload carries on (v1.117)
   connectCloud();
-  setTimeout(() => { sweepEmpty(); sweepCardio(); sweepSettings(); render(); }, 0); // after sync code has loaded, so the deletes sync too
+  setTimeout(() => { sweepEmpty(); sweepGarmin(); sweepCardio(); sweepSettings(); render(); }, 0); // after sync code has loaded, so the deletes sync too
 })();

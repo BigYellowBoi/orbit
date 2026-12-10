@@ -112,7 +112,7 @@ const GH = {
     if (!m.first) for (const p in m.known) if (!remote[p] && this.removeRemote(p)) ch = true; // deleted on another device
     if (m.first) this.markLocalOnly(remote);
     m.head = head; m.tree = commit.tree.sha; m.known = remote; m.first = false;
-    if (ch) { sweepEmpty(); sweepCardio(); sweepSettings(); bump(); cacheLocal(); render(); pulseMark(); }
+    if (ch) { sweepEmpty(); sweepGarmin(); sweepCardio(); sweepSettings(); bump(); cacheLocal(); render(); pulseMark(); }
     return ch;
   },
   merge(p, o) {
@@ -131,7 +131,7 @@ const GH = {
     const keep = new Set(Array.isArray(dirty) ? dirty : []);
     const next = { ...items };
     if (first) { for (const k in local) if (!items[k]) { next[k] = local[k]; keep.add(k); } } // first connect: union, the repo wins on overlaps
-    else for (const k of keep) { if (!local[k]) delete next[k]; else next[k] = info.kind === 'dy' && items[k] ? { ...items[k], ...local[k] } : local[k]; } // day data: fields from the sync helper and this device combine
+    else for (const k of keep) { if (!local[k]) delete next[k]; else next[k] = info.kind === 'dy' && items[k] ? { ...items[k], ...local[k], ...(items[k].g ? { g: items[k].g } : {}) } : local[k]; } // v1.124: Garmin's `g` belongs to the sync helper, so the repo's copy wins // day data: fields from the sync helper and this device combine
     if (JSON.stringify(next) === JSON.stringify(local)) return false;
     for (const k in local) delete tgt[k];
     Object.assign(tgt, clone(next));

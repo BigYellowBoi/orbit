@@ -688,6 +688,7 @@ function vBody() {
   let h = `<div class="page-h"><div><div class="eyebrow">Recovery · energy · trends</div><h1>Body</h1></div></div>`;
   h += freshHTML() + partialCard() + energyCard();
   const cards = [{ k: 'healthspan', t: 'Healthspan', h: healthspanCard() }, { k: 'trends', t: 'Trends', h: explorerHTML() }, { k: 'alcohol', t: 'Alcohol and recovery', h: alcoholCard() }];
+  { const gc = garminCard(); if (gc) cards.push({ k: 'garmin', t: 'WHOOP vs Garmin', h: gc }); }
   { const ra = recAfterCard(); if (ra) cards.push({ k: 'recafter', t: 'Recovery the morning after', h: ra }); }
   const nW = ui.weeksAll ? 26 : 8, wrows = weekRows(nW).filter(r => r.sessions || r.rec != null || r.kcal != null || r.tw != null);
   if (wrows.length) {

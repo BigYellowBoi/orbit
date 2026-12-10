@@ -219,3 +219,26 @@ function alcoholCard() {
     <div class="stats">${stat(`${rY - rN >= 0 ? '+' : '−'}${fmt(Math.abs(rY - rN), 0)}`, 'pts', 'recovery')}${stat(`${hY - hN >= 0 ? '+' : '−'}${fmt(Math.abs(hY - hN), 0)}`, 'ms', 'HRV')}${stat(`${sY - sN >= 0 ? '+' : '−'}${fmt(Math.abs(sY - sN), 0)}`, 'bpm', 'resting HR')}</div>
     <p class="xs muted">Average next-morning numbers when you logged alcohol the day before, against nights you didn't, across all imported days. ${last30} alcohol ${last30 === 1 ? 'night' : 'nights'} in the last 30 days.</p></section>`;
 }
+/* v1.124 WHOOP vs Garmin (Body): how close Orbit's Garmin rebuild of WHOOP's scores is on the nights both were worn
+   (GARMIN_M.replay: WHOOP hidden, filled from Garmin, compared), and the raw metric gaps before and after conversion. */
+function garminCheck() {
+  if (garminCheck.v === STATE.v && garminCheck.t === today()) return garminCheck.r;
+  garminCheck.v = STATE.v; garminCheck.t = today();
+  return garminCheck.r = typeof GARMIN_M === 'undefined' ? null : { rp: GARMIN_M.replay(STATE.d, d => STATE.w[d]?.s || null, today()), cmp: GARMIN_M.compare(STATE.d) };
+}
+function garminCard() {
+  const c = garminCheck(); if (!c || !c.cmp.some(m => m.n)) return '';
+  const from = GARMIN_M.P.from, filled = Object.keys(STATE.d).filter(d => STATE.d[d].src === 'g').sort();
+  const fx = (v, d) => Math.abs(v).toFixed(d), sgn = (v, d) => (+v.toFixed(d) >= 0 ? '+' : '−') + fx(v, d);
+  const U = { rec: ['Recovery', 0, ' pts'], str: ['Strain', 1, ''], sp: ['Sleep performance', 0, ' pts'], hrv: ['HRV', 1, ' ms'], rhr: ['Resting HR', 1, ' bpm'], slp: ['Hours of sleep', 0, ' min'], sn: ['Sleep needed', 0, ' min'] };
+  let h = `<section class="card"><div class="card-h">${iH2('WHOOP vs Garmin', 'garmin', 'From ' + fmtDate(from) + ', the day WHOOP ends, Orbit rebuilds Recovery, Strain, sleep need, sleep performance and the WHOOP-scale numbers from your Garmin, using conversions fitted on the nights you wore both. WHOOP’s own numbers always win where it has them.', 'Rebuilt: WHOOP’s scores hidden on the nights you wore both, worked out from Garmin alone, and compared with what WHOOP said. Raw: how far apart the two devices read before and after conversion.', 'Sleep stages and steps don’t convert (wrist staging and wear differ day to day), so those are Garmin’s own.')}<span class="eyebrow">${filled.length ? `Garmin since ${esc(fmtDate(filled[0]))}` : `Switch on ${esc(fmtDate(from))}`}</span></div>`;
+  if (c.rp) {
+    h += `<p class="xs muted">Rebuilt from Garmin, ${esc(fmtDate(c.rp.from))} to ${esc(fmtDate(c.rp.to))}: typical gap to WHOOP</p><div class="tblwrap"><table class="tbl"><thead><tr><th>Score</th><th class="n">Days</th><th class="n">Gap</th><th class="n">Bias</th></tr></thead><tbody>`;
+    for (const k in U) { const r = c.rp.res[k]; if (!r?.n) continue; const [l, d, u] = U[k]; h += `<tr><td>${l}</td><td class="n">${r.n}</td><td class="n">${fx(r.mae, d)}${u}</td><td class="n">${sgn(r.bias, d)}</td></tr>`; }
+    h += `</tbody></table></div>`;
+  }
+  const raw = c.cmp.filter(m => m.n), D = { hrv: [1, ' ms'], rhr: [1, ' bpm'], rr: [1, ' rpm'], slp: [0, ' min'], spo2: [1, '%'] };
+  h += `<p class="xs muted" style="margin-top:12px">Raw readings on the same nights: average gap to WHOOP</p><div class="tblwrap"><table class="tbl"><thead><tr><th>Metric</th><th class="n">Nights</th><th class="n">As read</th><th class="n">Converted</th></tr></thead><tbody>`;
+  for (const m of raw) { const [d, u] = D[m.k]; h += `<tr><td>${esc(m.label)}</td><td class="n">${m.n}</td><td class="n">${fx(m.raw, d)}${u}</td><td class="n">${fx(m.mae, d)}${u}</td></tr>`; }
+  return h + `</tbody></table></div></section>`;
+}
