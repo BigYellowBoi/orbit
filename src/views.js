@@ -291,10 +291,10 @@ function logBody(d) {
 /* v1.64: cardio and workout duration fold into one row (WHOOP fills both); open it to pick the cardio type or type minutes. */
 function extrasHTML(w, wl) {
   const c = w.cardio, open = !!ui.extrasOpen, dur = sessDur(w);
-  const bits = [c === null ? 'no cardio' : c?.done ? `${c.name} ${fmt(c.min || 0, 0)} min${c.src === 'whoop' ? ' (WHOOP)' : ''}` : `${(c?.name || S().cardio.name)} not logged`, dur ? `${fmtDur(dur)}${wl != null ? ' (WHOOP)' : ''}` : ''].filter(Boolean);
+  const bits = [c === null ? 'no cardio' : c?.done ? `${c.name} ${fmt(c.min || 0, 0)} min${c.src === 'whoop' ? ` (${devName(w.date)})` : ''}` : `${(c?.name || S().cardio.name)} not logged`, dur ? `${fmtDur(dur)}${wl != null ? ' (WHOOP)' : ''}` : ''].filter(Boolean);
   let h = `<button class="exsum" data-act="extras" aria-expanded="${open}"><span>Cardio and duration · ${esc(bits.join(' · '))}</span><span class="chev">${ICON.down}</span></button>`;
   if (!open) return h;
-  return h + cardioCard(w) + `<section class="card">${wl != null ? `<div class="fl"><span>Workout duration</span><b class="roval">${esc(fmtDur(wl * 60))} <small>WHOOP</small></b></div>` : `<label class="fl">Workout duration (min)<input class="in" id="wdur" inputmode="numeric" data-in="durmin" value="${w.durMin ?? ''}" placeholder="optional"></label>`}</section>`;
+  return h + cardioCard(w) + `<section class="card">${wl != null ? `<div class="fl"><span>Workout duration</span><b class="roval">${esc(fmtDur(wl * 60))} <small>${devName(w.date)}</small></b></div>` : `<label class="fl">Workout duration (min)<input class="in" id="wdur" inputmode="numeric" data-in="durmin" value="${w.durMin ?? ''}" placeholder="optional"></label>`}</section>`;
 }
 function readLogHTML(w) { // a past day's log to look at: nothing here can be changed until Edit
   const edit = `<button class="btn sm ghost" data-act="logedit">Edit</button>`, note = (w.note || '').trim();
@@ -423,7 +423,7 @@ function cardioCard(w) {
     <div class="chips">${cardioTypes().map(n => `<button class="chip" data-act="cardiotype" data-v="${esc(n)}">+ ${esc(n)}</button>`).join('')}</div></section>`;
   const c = w.cardio || { name: S().cardio.name, min: S().cardio.min };
   const acts = whoopCardio(w.date, c.name), wmin = Math.round(sum(acts.map(a => a.min || 0))), fromW = c.done && c.src === 'whoop' && wmin > 0;
-  return `<section class="card"><div class="card-h"><h2>${esc(c.name)}</h2>${c.done ? pill('good', fromW ? 'From WHOOP' : 'Done') : pill('', 'After lifting')}</div>
+  return `<section class="card"><div class="card-h"><h2>${esc(c.name)}</h2>${c.done ? pill('good', fromW ? 'From ' + devName(w.date) : 'Done') : pill('', 'After lifting')}</div>
     <div class="chips" role="group" aria-label="Cardio type">${cardioTypes().map(n => `<button class="chip ${n === c.name ? 'on' : ''}" data-act="cardiotype" data-v="${esc(n)}">${esc(n)}</button>`).join('')}</div>
     <div class="fields" style="grid-template-columns:repeat(2,minmax(0,1fr))">${fromW ? `<div class="fl"><span>Minutes</span><b class="roval">${fmt(c.min, 0)} min</b></div>` : `<label class="fl">Minutes<input class="in" id="cmin" inputmode="numeric" data-in="cmin" value="${c.min ?? ''}"></label>`}<label class="fl">Level or note<input class="in" id="clvl" data-in="clvl" value="${esc(c.lvl ?? '')}" placeholder="optional"></label></div>
     ${actChips(w.date, acts)}
@@ -655,7 +655,8 @@ function freshHTML() { // how current each source is, so lagging data is obvious
   // "MacroFactor" means intake and weight from any route: MacroFactor writes them to Apple Health, so Health Auto Export keeps it fresh without an upload.
   const one = (name, d) => { const age = d ? diffDays(d, t) : null, tone = d == null ? 'warn' : age <= 1 ? 'good' : age <= 3 ? '' : 'warn'; return `<span class="pill plain ${tone}" title="${esc(d ? `${name}: latest ${fmtDate(d)}` : `${name}: nothing yet`)}" aria-label="${esc(d ? `${name}, latest ${fmtDate(d)}` : `${name}, nothing yet`)}">${esc(name)}</span>`; };
   const hd = latestWith('stpi') || latestWith('hp');
-  return `<div class="chips one" aria-label="Latest data from each source">${one('WHOOP', wd)}${one('MacroFactor', md)}${hd ? one('Apple Health', hd) : ''}</div>`;
+  const gEnd = typeof GARMIN_M !== 'undefined' && t >= GARMIN_M.P.from; // v1.125: after WHOOP, the pill is Garmin's
+  return `<div class="chips one" aria-label="Latest data from each source">${gEnd ? one('Garmin', latestWith('g')) : one('WHOOP', wd)}${one('MacroFactor', md)}${hd ? one('Apple Health', hd) : ''}</div>`;
 }
 /* Partly logged days (v1.35): MacroFactor's prompt, here. Shown while any flagged day in the last 3 weeks is unanswered;
    answered ones stay listed with their answer so a slip can be undone. */
@@ -837,7 +838,7 @@ function vData() {
   const impBox = src => { const p = ui.imp[src]; if (!p) return '';
     return `<div class="prev" id="imp-${src}"><div class="card-h"><b>Ready to import</b></div><p><b>${esc(p.summary)}</b></p><p class="dim">${esc(previewRange(p.days))}</p><p class="xs muted">From ${esc(p.files.join(', '))}.</p>
       <div class="btnrow"><button class="btn" data-act="doimport" data-v="${src}">Import</button><button class="link dim" data-act="cancelimp" data-v="${src}">Cancel</button></div></div>`; };
-  h += `<section class="card"><div class="card-h"><h2>WHOOP</h2><span class="eyebrow">recovery · HRV · sleep · strain</span></div>
+  h += `<section class="card"><div class="card-h"><h2>WHOOP</h2><span class="eyebrow">history · to 14 Dec 2026</span></div>
     <details class="info"><summary>How to export</summary><ol class="steps"><li>In the WHOOP app, open the menu and choose <b>Data Export</b>.</li><li>WHOOP emails you a download link, usually within minutes.</li><li>Choose the .zip below. Only needed for the journal (alcohol); everything else syncs by itself.</li></ol></details>
     <div class="drop" data-drop="whoop"><label class="btn sm ghost filebtn">Choose file<input type="file" class="vh" id="f_whoop" accept=".zip,.csv,text/csv,application/zip" multiple data-in="fwhoop"></label><span class="xs muted">${last('whoop')}</span></div>${impBox('whoop')}</section>`;
   h += `<section class="card"><div class="card-h"><h2>MacroFactor</h2><span class="eyebrow">intake · weight · expenditure</span></div>

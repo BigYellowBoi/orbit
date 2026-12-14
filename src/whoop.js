@@ -16,7 +16,9 @@ const CHEV6 = '<svg class="chev6" viewBox="0 0 6 10" fill="none" stroke="#8e9293
 const INFO = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg>';
 const wArr = (up, good) => `<svg class="warr" viewBox="0 0 10 9" aria-hidden="true"><path d="${up ? 'M1 7l4-5 4 5z' : 'M1 2l4 5 4-5z'}" fill="${good ? WC.up : WC.dn}"/></svg>`;
 const wDay = () => ui.np?.d || addDays(today(), ui.dayOff || 0);
-const wSrc = d => `<span class="wsrc">WHOOP · ${d === today() ? 'today' : esc(fmtDow(d) + ' ' + fmtDate(d))}</span>`;
+/* v1.125: which device a day's scores came from (Orbit's Garmin rebuild tags its days src 'g'). */
+const devName = d => STATE.d[d]?.src === 'g' ? 'Garmin' : 'WHOOP';
+const wSrc = d => `<span class="wsrc">${devName(d)} · ${d === today() ? 'today' : esc(fmtDow(d) + ' ' + fmtDate(d))}</span>`;
 const wHM = m => m == null ? '–' : hm(m); // 7:24
 function wSpan(on, off) { // "11:21 pm – 8:01 am", or "12:27 – 8:15 am" when both share am/pm
   const a = clockMin(on), b = clockMin(off); if (a == null || b == null) return '';
@@ -247,7 +249,7 @@ function vHealth() {
       line = v == null ? `<em class="nil">No reading · normal ${rng}</em>` : r.state === 'within' ? `<em>✓ within ${rng}</em>` : hmOk(k, r) ? `<em>✓ ${r.state} ${rng}</em>` : `<em class="warn">${r.state} ${rng}</em>`; }
     return `<button class="hmt" data-act="nav" data-s="trend" data-m="${k}" data-d="${d}"><span class="wlab">${esc(lab)}</span><b class="wnum">${v == null ? '–' : fv(v)}${v != null ? `<small>${esc(unit)}</small>` : ''}</b>${bar}${line}</button>`;
   };
-  h += `<div class="hmg">${HM_KEYS.map(tile).join('')}</div>`;
+  h += `<div class="hmg">${HM_KEYS.filter(k => k !== 'skt' || dayVal(d, 'skt') != null || typeof GARMIN_M === 'undefined' || d < GARMIN_M.P.from).map(tile).join('')}</div>`; // v1.125: the Venu 3 has no skin temperature
   const days = [6, 5, 4, 3, 2, 1, 0].map(i => addDays(d, -i));
   h += `<section class="wcard"><div class="card-h"><h2>Last 7 nights</h2><span class="eyebrow">in range</span></div><div class="hm7">${days.map(x => { const c = inRangeCount(x), cls = !c.of ? 'nil' : c.n === c.of ? 'ok' : 'warn';
     return `<button class="${cls}${x === d ? ' on' : ''}" data-act="navday" data-d="${x}" aria-label="${esc(fmtDow(x) + ' ' + fmtDate(x))}: ${c.of ? `${c.n} of ${c.of} in range` : 'no range'}" aria-current="${x === d}"><span>${c.of ? c.n : '–'}</span><small>${esc(fmtDow(x)[0])}</small></button>`; }).join('')}</div></section>`;

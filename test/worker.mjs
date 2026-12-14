@@ -12,7 +12,7 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ok  ' + m); } else { fail
 /* ---------- fake KV ---------- */
 const kv = new Map(); let kvPuts = 0;
 const KV = { async get(k) { return kv.has(k) ? kv.get(k) : null; }, async put(k, v) { kvPuts++; kv.set(k, String(v)); }, async delete(k) { kv.delete(k); } };
-const env = { ORBIT_KV: KV, WHOOP_CLIENT_ID: 'cid', WHOOP_CLIENT_SECRET: 'csecret', GH_REPO: 'me/orbit-data', GH_TOKEN: 'ghtok', SYNC_KEY: 'k3y', TZ_OFFSET: '+10:00', BACKFILL_FROM: '2026-05' };
+const env = { ORBIT_KV: KV, WHOOP_CLIENT_ID: 'cid', WHOOP_CLIENT_SECRET: 'csecret', GH_REPO: 'me/orbit-data', GH_TOKEN: 'ghtok', SYNC_KEY: 'k3y', TZ_OFFSET: '+10:00', BACKFILL_FROM: '2026-05', WHOOP_END: '9999-12-31' }; // WHOOP's end is tested at the bottom
 
 /* ---------- synthetic WHOOP data (local time +10:00) ---------- */
 const OFF = 600, dstr = d => d.toISOString().slice(0, 10);

@@ -8,7 +8,7 @@ const W = (await import(path.join(tmp, 'w.mjs'))).default;
 let pass = 0, fail = 0; const ok = (c, m) => { if (c) { pass++; console.log('  ok  ' + m); } else { fail++; console.log('  FAIL ' + m); } };
 
 const kv = new Map(); const KV = { async get(k) { return kv.has(k) ? kv.get(k) : null; }, async put(k, v) { kv.set(k, String(v)); }, async delete(k) { kv.delete(k); } };
-const env = { ORBIT_KV: KV, GH_REPO: 'me/orbit-data', GH_TOKEN: 'ghtok', SYNC_KEY: 'k3y', TZ_OFFSET: '+10:00', GARMIN_PERSONAL_API_KEY: ' gkey ' };
+const env = { ORBIT_KV: KV, GH_REPO: 'me/orbit-data', GH_TOKEN: 'ghtok', SYNC_KEY: 'k3y', TZ_OFFSET: '+10:00', GARMIN_PERSONAL_API_KEY: ' gkey ', WHOOP_END: '9999-12-31' };
 const today = new Date(Date.now() + 600 * 60000).toISOString().slice(0, 10);
 const jwt = exp => 'h.' + Buffer.from(JSON.stringify({ exp })).toString('base64url') + '.s';
 let block = false, tokCalls = 0, garminCalls = 0, ghPuts = 0, rhr = 43, acts = [{ activityId: 7, activityName: 'Strength' }], badTok = false;
@@ -76,6 +76,13 @@ const gs2 = kv.get('garmin'); ran = []; await W.scheduled({ cron: '*/10 * * * *'
 ok(kv.get('garmin') !== gs2 && JSON.parse(kv.get('garmin')).use.kv >= 1, 'Garmin heartbeat after 30 min, counted in usage');
 ran = []; await W.scheduled({ cron: '*/5 * * * *', scheduledTime: Date.now() }, env, ctx); const res = await Promise.all(ran);
 ok(res[0] && res[0].msg === 'WHOOP not connected', 'the */5 cron still runs WHOOP');
+env.WHOOP_END = '2000-01-01'; ran = []; const puts1 = ghPuts, kv1 = JSON.stringify([...kv.entries()]);
+await W.scheduled({ cron: '*/5 * * * *', scheduledTime: Date.now() }, env, ctx); const res2 = await Promise.all(ran);
+ok(res2[0] && res2[0].msg === 'WHOOP ended' && ghPuts === puts1 && JSON.stringify([...kv.entries()]) === kv1, 'after WHOOP ended: the */5 cron does nothing (v1.125)');
+ok((await (await W.fetch(new Request('https://w/webhook', { method: 'POST', body: '{}' }), env, { waitUntil() { } })).text()) === 'WHOOP ended', 'webhooks ignored after the end');
+ok(JSON.parse(await (await W.fetch(new Request('https://w/status.json'), env, { waitUntil() { } })).text()).whoop.ended === '2000-01-01', 'status.json says WHOOP ended');
+ran = []; await W.scheduled({ cron: '*/10 * * * *', scheduledTime: Date.now() }, env, ctx); await Promise.all(ran);
+ok(true, 'Garmin cron still runs after WHOOP ended'); env.WHOOP_END = '9999-12-31';
 
 console.log('token rejected');
 badTok = true; r = await (await W.fetch(new Request('https://w/garmin?key=k3y'), env, { waitUntil() { } })).json();

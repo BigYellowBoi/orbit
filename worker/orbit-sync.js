@@ -45,7 +45,7 @@ export default {
       if (url.pathname === '/status.json' && req.method === 'GET') return statusJson(env);
       if (url.pathname === '/auth' && req.method === 'GET') { if (!authed) return text('Add ?key= with your SYNC_KEY.', 403); return startAuth(env, url); }
       if (url.pathname === '/callback' && req.method === 'GET') return finishAuth(env, url, ctx);
-      if (url.pathname === '/webhook' && req.method === 'POST') return webhook(env, req, ctx);
+      if (url.pathname === '/webhook' && req.method === 'POST') return whoopEnded(env) ? text('WHOOP ended', 200) : webhook(env, req, ctx);
       if (url.pathname === '/sync' && req.method === 'GET') { if (!authed) return text('Forbidden', 403); const r = await run(env, { force: true }); return json(r); }
       if (url.pathname === '/backfill' && req.method === 'GET') {
         if (!authed) return text('Forbidden', 403);
@@ -60,6 +60,7 @@ export default {
   },
   async scheduled(ev, env, ctx) { // the every-5-minutes trigger is WHOOP; any other trigger is Garmin (its own run, so each gets the full 50-request allowance)
     if (ev.cron && ev.cron.trim() !== '*/5 * * * *') { ctx.waitUntil(garminRun(env, { at: ev.scheduledTime })); return; }
+    if (whoopEnded(env)) { ctx.waitUntil(Promise.resolve({ ok: true, msg: 'WHOOP ended' })); return; } // v1.125: no WHOOP calls, GitHub or KV writes after the membership; the */5 trigger can be deleted
     ctx.waitUntil(run(env, { at: ev.scheduledTime })); // stamped with the scheduled minute, not the start time, so times stay round
   },
 };
@@ -111,6 +112,10 @@ const r1 = x => x == null ? null : Math.round(x * 10) / 10;
 const mins = ms => ms == null ? null : Math.round(ms / 60000);
 function offMin(off, env) { const m = /^([+-])(\d{2}):?(\d{2})$/.exec(off || env.TZ_OFFSET || '+10:00'); return m ? (m[1] === '-' ? -1 : 1) * (+m[2] * 60 + +m[3]) : 600; }
 function local(iso, off, env) { const d = new Date(Date.parse(iso) + offMin(off, env) * 60000), s = d.toISOString(); return { date: s.slice(0, 10), hm: s.slice(11, 16), h: d.getUTCHours() }; }
+/* v1.125: WHOOP's membership ended; its last upload was 14 Dec 2026 (7 pm). After that day the WHOOP trigger and webhooks do
+   nothing, status.json says so, and /sync and /backfill still work for history. env.WHOOP_END overrides (tests). */
+const WHOOP_END = '2026-12-14';
+function whoopEnded(env) { return todayLocal(env) > (env.WHOOP_END || WHOOP_END); }
 function addDays(date, n) { const d = new Date(date + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
 function localMidnightISO(date, env) { return new Date(Date.parse(date + 'T00:00:00Z') - offMin(null, env) * 60000).toISOString(); }
 function fullSlot(ms, env) { // fixed full-sync times, local: every 3 h on the hour (00:00, 03:00 … 21:00); the 5-minute cron hits each one
@@ -520,7 +525,7 @@ async function status(env) {
 }
 async function statusJson(env) { // no secrets: connection state, times and the last problem
   const { st, hl, conn, checked, healthAt } = await status(env);
-  const o = { v: 2, whoop: { connected: conn, checkedAt: checked, error: st.lastError || null, errAt: st.lastError ? st.errAt || null : null, history: !st.bf ? null : st.bf.done ? 'complete' : st.bf.next, dataAt: st.dataAt || null, dataWhat: st.dataWhat || null }, health: { at: healthAt, dataAt: hl.dataAt || null } };
+  const o = { v: 2, whoop: { connected: conn, checkedAt: checked, error: st.lastError || null, errAt: st.lastError ? st.errAt || null : null, history: !st.bf ? null : st.bf.done ? 'complete' : st.bf.next, dataAt: st.dataAt || null, dataWhat: st.dataWhat || null, ended: whoopEnded(env) ? (env.WHOOP_END || WHOOP_END) : null }, health: { at: healthAt, dataAt: hl.dataAt || null } };
   const g = await getJ(env, 'garmin'), gk = g?.use && g.use.day === (st.use || {}).day ? g.use.kv : 0;
   const u = st.use || {}, same = hl.day && hl.day === u.day, ghr = [st.ghRate, hl.ghRate].filter(Boolean).sort((a, x) => x.at - a.at)[0] || null;
   o.usage = { day: u.day || hl.day || null, whoop: u.whoop || 0, whoopLimit: 10000, kv: (u.kv || 0) + gk + (same ? hl.kv || 0 : 0), kvLimit: 1000, gh: (u.gh || 0) + (same ? hl.gh || 0 : 0), runs: u.runs || 0, hooks: u.hooks || 0, health: same ? hl.n || 0 : 0, ghLeft: ghr ? ghr.left : null, ghLimit: ghr ? ghr.limit : null, ghReset: ghr ? ghr.reset : null };
@@ -598,21 +603,22 @@ const GARMIN_M = (() => {
     return Object.keys(clean(g)).length ? g : null;
   }
 
-  /* ---------- conversions, fitted 10 Dec 2026 on 13 Nov to 10 Dec (28 paired nights, 27 days, 39 paired activities) ----------
+  /* ---------- conversions, refitted 14 Dec 2026 on the whole overlap, 13 Nov to 14 Dec (31 paired nights without 12 Dec, when Garmin missed
+     sleep onset after alcohol; 32 days, 5 of them rest days; 43 paired activities). v1.124 first fit: 10 Dec, 28 nights ----------
      Leave-one-out error in brackets, against WHOOP's own night-to-night SD. Refit with tools/garmin-fit notes in the Project doc. */
   const P = {
-    from: '2026-12-13',            // WHOOP's last day; Garmin fills only fields WHOOP didn't score, on this day and after
-    hrvK: 1.1208,                  // WHOOP HRV = Garmin lastNightAvg × k (ln ratio 0.114 ± 0.035; 3.1 ms vs SD 12.6)
-    rhrShr: -1.04, rhrDay: 2.71,   // WHOOP RHR = Garmin sleep average HR − 1.04 (0.7 bpm, r 0.95); daily resting HR + 2.71 if no sleep HR (1.7)
-    rr: 1.98,                      // + rpm (0.25 vs SD 0.6)
-    slp: -10.5, bed: 4.9,          // asleep and in-bed minutes (15.6 and 9.6 vs SD 41 and 43); stages are Garmin's own, they don't convert
+    from: '2026-12-15',            // first day without WHOOP (last WHOOP upload 14 Dec, 7 pm); Garmin fills only fields WHOOP didn't score, from this day on
+    hrvK: 1.1230,                  // WHOOP HRV = Garmin lastNightAvg × k (3.2 ms vs SD 12.7; 1.120 first fortnight, 1.126 second, so stable)
+    rhrShr: -1.06, rhrDay: 2.71,   // WHOOP RHR = Garmin sleep average HR − 1.06 (0.7 bpm, r 0.95); daily resting HR + 2.71 if no sleep HR (1.7)
+    rr: 2.01,                      // + rpm (0.26 vs SD 0.6)
+    slp: -12.1, bed: 3.6,          // asleep and in-bed minutes (15.5 and 10.3 vs SD 40 and 41); stages are Garmin's own, they don't convert
     snb: 471, debtK: 0.55, debtMin: 10, // sleep need: baseline + debt + strain; debt = 0.55 × last night's shortfall, under 10 min = 0 (94% of 754 WHOOP nights within 15 min)
     sns: [0.29411, -2.50370, 8.14518], // need from strain = a·s² + b·s + c of the day before (0.4 min on 29 WHOOP nights)
     sp: [-41.3803, 0.3626, 0.3369, 0.7431], // WHOOP sleep performance since May 2025 = c + hours-vs-needed % + consistency + efficiency (CV 3.3 on 560 nights)
     recW: [1.5479, 1.5976, -0.6312, 0.0637], recA: [73.6154, 52.9477, 10.6254, -0.5171], // Replica settings "Reference + sleep" (CV 3.53 on WHOOP inputs)
     zw: [0.41, 1, 3.77, 15.1, 68.3, 95.4], aD: 11.29, aC: 0.563, // activity strain: WHOOP's own HR-only fit, on Garmin's zone seconds
-    lift: { push1: 1.2, pull: 2.08, push2: -0.71, legs: 4.56 }, // + strain for Garmin Strength by Orbit session (lifting MAE 0.51, cardio 0.77)
-    dD: 9.972, dK: 17.197, dB: 26.143, hrMax: 180, p0: 0.5, beta: 2, // day strain = 21·ln(ΣT activities + k·background HR + B)/lnD (1.0 LOO; 0.8 training days, 2.8 rest days, n 3)
+    lift: { push1: 1.2, pull: 2.08, push2: -0.84, legs: 4.62 }, // + strain for Garmin Strength by Orbit session (sd 0.24 to 0.75; cardio MAE 0.77)
+    dD: 9.933, dK: 17.0, dB: 25.894, hrMax: 180, p0: 0.5, beta: 2, // day strain = 21·ln(ΣT activities + k·background HR + B)/lnD (0.91 LOO; 0.73 training days, 1.9 rest days, n 5; rest days weighted ×3)
   };
   const clockM = s => { if (typeof s !== 'string' || !/^\d\d:\d\d$/.test(s)) return null; const t = +s.slice(0, 2) * 60 + +s.slice(3); return t >= 900 ? t - 1440 : t; };
   const addD = (s, n) => { const t = new Date(Date.parse(s + 'T00:00:00Z') + n * 864e5); return t.toISOString().slice(0, 10); };

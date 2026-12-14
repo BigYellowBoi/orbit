@@ -300,18 +300,20 @@ const Helper = {
   card() {
     const u = this.url();
     if (!u || ui.helperEdit) return `<section class="card"><div class="card-h"><h2>Automatic sync</h2><span class="eyebrow">sync helper</span></div>
-      <p class="small dim">Add your sync helper's address to see when WHOOP and Apple Health last came in.</p>
+      <p class="small dim">Add your sync helper's address to see when Garmin and Apple Health last came in.</p>
       <label class="fl">Helper address<input class="in left" id="hl_u" value="${esc(u)}" placeholder="https://orbit-sync.yourname.workers.dev" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
       <div class="btnrow"><button class="btn sm" data-act="helpersave">Save</button>${u ? '<button class="link dim" data-act="helpercancel">Cancel</button>' : ''}</div></section>`;
     this.refresh();
-    const w = this.st?.whoop, h = this.st?.health, wAt = this.when(w?.checkedAt), hAt = this.when(h?.at);
-    const wPill = !this.st ? pill('', this.err ? 'Unknown' : 'Checking…') : !w.connected ? pill('warn', 'Not connected') : w.error ? pill('bad', 'Problem') : !w.checkedAt || Date.now() - w.checkedAt > 75 * 60e3 ? pill('warn', 'Behind') : pill('good', 'Running');
+    const w = this.st?.whoop, h = this.st?.health, g = this.st?.garmin, wAt = this.when(w?.checkedAt), hAt = this.when(h?.at), gAt = this.when(g?.checkedAt);
+    const wPill = !this.st ? pill('', this.err ? 'Unknown' : 'Checking…') : w.ended ? pill('', 'Ended') : !w.connected ? pill('warn', 'Not connected') : w.error ? pill('bad', 'Problem') : !w.checkedAt || Date.now() - w.checkedAt > 75 * 60e3 ? pill('warn', 'Behind') : pill('good', 'Running');
+    const gPill = !this.st ? '' : !g ? pill('', 'Not set up') : g.error ? pill('bad', 'Problem') : !g.checkedAt || Date.now() - g.checkedAt > 40 * 60e3 ? pill('warn', 'Behind') : pill('good', 'Running'); // v1.125: Garmin pulls every 10 min
     const hPill = !this.st ? '' : !h?.at ? pill('', 'Not set up') : Date.now() - h.at > 36 * 3600e3 ? pill('warn', 'Behind') : pill('good', 'Running');
     return `<section class="card"><div class="card-h"><h2>Automatic sync</h2><span class="eyebrow">sync helper</span></div>
-      <ul class="rows"><li><span>WHOOP</span>${wPill}<span class="sub">${this.st ? (wAt ? `Last sync ${esc(wAt)}` : 'Not synced yet') : '&nbsp;'}${w && w.history && w.history !== 'complete' ? ` · history filling in, next ${esc(w.history)}` : ''}</span></li>
+      <ul class="rows"><li><span>Garmin</span>${gPill}<span class="sub">${this.st ? (gAt ? `Last sync ${esc(gAt)}` : 'Not synced yet') : '&nbsp;'}</span></li>
+        <li><span>WHOOP</span>${wPill}<span class="sub">${this.st ? (w?.ended ? `Membership ended · last data ${esc(this.when(w.dataAt) || '–')}` : wAt ? `Last sync ${esc(wAt)}` : 'Not synced yet') : '&nbsp;'}${w && !w.ended && w.history && w.history !== 'complete' ? ` · history filling in, next ${esc(w.history)}` : ''}</span></li>
         <li><span>Apple Health</span>${hPill}<span class="sub">${this.st ? (hAt ? `Last received ${esc(hAt)}` : 'Nothing received yet') : '&nbsp;'}</span></li>
-        ${(() => { const c = [[w?.dataAt, `${w?.dataWhat || 'WHOOP'}${w?.dataWhat ? ' from WHOOP' : ''}`], [h?.dataAt, 'Apple Health']].filter(x => x[0]).sort((a, b) => b[0] - a[0])[0]; return c ? `<li><span>Latest data</span><span class="sub">${esc(this.when(c[0]))} · ${esc(c[1])}</span></li>` : ''; })()}</ul>
-      ${w?.error ? `<p class="small" style="color:var(--bad-ink)">${esc(w.error)}</p>` : ''}${this.err ? `<p class="small" style="color:var(--warn-ink)">${esc(this.err)}</p>` : ''}
+        ${(() => { const c = [[w?.dataAt, `${w?.dataWhat || 'WHOOP'}${w?.dataWhat ? ' from WHOOP' : ''}`], [g?.dataAt, 'Garmin'], [h?.dataAt, 'Apple Health']].filter(x => x[0]).sort((a, b) => b[0] - a[0])[0]; return c ? `<li><span>Latest data</span><span class="sub">${esc(this.when(c[0]))} · ${esc(c[1])}</span></li>` : ''; })()}</ul>
+      ${w?.error && !w.ended ? `<p class="small" style="color:var(--bad-ink)">${esc(w.error)}</p>` : ''}${g?.error ? `<p class="small" style="color:var(--bad-ink)">Garmin: ${esc(g.error)}</p>` : ''}${this.err ? `<p class="small" style="color:var(--warn-ink)">${esc(this.err)}</p>` : ''}
       
       <div class="btnrow"><button class="link" data-act="helperrefresh">Refresh</button><button class="link dim" data-act="helperedit" style="margin-left:auto">Change address</button></div></section>`;
   },
@@ -347,8 +349,9 @@ const Helper = {
     const hae = !!this.st?.health?.at;
     return `<section class="card"><div class="card-h"><h2>What syncs by itself</h2></div>
       <ul class="rows">
-        <li><span><b>Automatic</b></span><span class="sub">WHOOP: everything, within a minute (steps and strain every 5 min).<br>Apple Health${hae ? '' : ' (once Health Auto Export is set up)'}: steps, food, weight, headphone level, hourly.<br>Your logs and settings: every device, as you go.</span></li>
-        <li><span><b>Needs a file</b></span><span class="sub">MacroFactor's trend weight, expenditure and targets (.xlsx). Orbit estimates the first two until then.<br>Headphone listening time (full Health export).<br>WHOOP journal, e.g. alcohol (WHOOP export).</span></li>
+        <li><span><b>Automatic</b></span><span class="sub">Garmin: sleep, HRV, heart rate, steps and activities, every 10 min; Orbit works out Recovery, Strain and sleep from them.<br>Apple Health${hae ? '' : ' (once Health Auto Export is set up)'}: steps, food, weight, headphone level, hourly.<br>Your logs and settings: every device, as you go.</span></li>
+        <li><span><b>Needs a file</b></span><span class="sub">MacroFactor's trend weight, expenditure and targets (.xlsx). Orbit estimates the first two until then.<br>Headphone listening time (full Health export).</span></li>
+        <li><span><b>Asked in Orbit</b></span><span class="sub">Alcohol, each morning on Today (WHOOP's journal ended with it).</span></li>
       </ul></section>`;
   },
 };

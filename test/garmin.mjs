@@ -40,12 +40,12 @@ for (let i = -40; i < 3; i++) { // WHOOP up to the day before `from`, then Garmi
 const f = G.gfill(days, () => 'legs');
 const d0 = from, x = f[d0];
 ok(x && x.src === 'g' && x.gk.includes('rec') && x.gk.includes('str'), 'first Garmin day filled and tagged');
-ok(x.hrv === 112.1 && x.rhr === 41 && x.slp === 440 && x.rr === 14, 'conversions: HRV × 1.1208, RHR from sleep HR − 1.04, asleep − 10.5, resp + 1.98');
+const P = G.P; ok(x.hrv === Math.round(100 * P.hrvK * 10) / 10 && x.rhr === Math.round(42 + P.rhrShr) && x.slp === Math.round(450 + P.slp) && x.rr === Math.round((12 + P.rr) * 10) / 10, `conversions: HRV × ${P.hrvK}, RHR from sleep HR ${P.rhrShr}, asleep ${P.slp}, resp +${P.rr}`);
 ok(x.sd === Math.round(0.55 * (600 - 440)) && x.sns === Math.round(0.29411 * 225 - 2.5037 * 15 + 8.14518) && x.sn === 471 + x.sd + x.sns, 'need = baseline + debt (0.55 of the shortfall) + strain');
 ok(x.sp >= 0 && x.sp <= 100 && x.rec >= 1 && x.rec <= 99, 'sleep performance and recovery in range');
 ok(x.acts[0].n === 'Weightlifting' && x.acts[0].src === 'g' && x.acts[0].z.length === 5 && x.str > x.acts[0].str - 0.01, 'activity named for Orbit, zones as %, day ≥ activity');
 const legs = x.acts[0].str, push2 = G.gfill(days, () => 'push2')[d0].acts[0].str;
-ok(Math.abs(legs - push2 - (4.56 + 0.71)) < 0.11, 'lifting add follows the session');
+ok(Math.abs(legs - push2 - (P.lift.legs - P.lift.push2)) < 0.11, 'lifting add follows the session');
 const day1 = new Date(Date.parse(from + 'T00:00:00Z') + 864e5).toISOString().slice(0, 10);
 ok(f[day1].sd === Math.round(0.55 * Math.max(0, x.sn - x.slp)) || (f[day1].sd === 0 && 0.55 * (x.sn - x.slp) < 10), 'debt chains from the filled day before');
 const applied = {}; for (const d in days) applied[d] = { ...days[d], ...(f[d] || {}) };
@@ -54,7 +54,7 @@ const w = { ...applied, [d0]: { ...applied[d0], rec: 55 } }; delete w[d0].gk; w[
 ok(G.gfill(w, () => 'legs')[d0] === undefined || G.gfill(w, () => 'legs')[d0].rec === undefined, 'a WHOOP value (not in gk) is never replaced');
 const changed = { ...applied, [d0]: { ...applied[d0], g: { ...applied[d0].g, hrv: 80 } } };
 const r2 = G.gfill(changed, () => 'legs');
-ok(r2[d0] && r2[d0].hrv === Math.round(80 * 11.208) / 10 && r2[d0].rec < x.rec, 'new Garmin data recomputes the fill');
+ok(r2[d0] && r2[d0].hrv === Math.round(80 * P.hrvK * 10) / 10 && r2[d0].rec < x.rec, 'new Garmin data recomputes the fill');
 const before = Object.keys(days).filter(d => d < from);
 ok(before.every(d => !f[d]), 'days before the switch are never filled');
 

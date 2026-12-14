@@ -1045,7 +1045,7 @@ function emptyData() { return { settings: defaultSettings(), w: {}, d: {}, v: 0 
 /* ============================================================
    STATE
    ============================================================ */
-const APP_VERSION = '1.124'; // from VERSION, filled in by tools/build.sh
+const APP_VERSION = '1.125'; // from VERSION, filled in by tools/build.sh
 const verNum = v => String(v).split('.').map(Number); // compare 1.10 > 1.9 properly
 const newerVer = (a, b) => { const x = verNum(a), y = verNum(b); for (let i = 0; i < Math.max(x.length, y.length); i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
 const STATE = emptyData();
@@ -1115,21 +1115,22 @@ const GARMIN_M = (() => {
     return Object.keys(clean(g)).length ? g : null;
   }
 
-  /* ---------- conversions, fitted 10 Dec 2026 on 13 Nov to 10 Dec (28 paired nights, 27 days, 39 paired activities) ----------
+  /* ---------- conversions, refitted 14 Dec 2026 on the whole overlap, 13 Nov to 14 Dec (31 paired nights without 12 Dec, when Garmin missed
+     sleep onset after alcohol; 32 days, 5 of them rest days; 43 paired activities). v1.124 first fit: 10 Dec, 28 nights ----------
      Leave-one-out error in brackets, against WHOOP's own night-to-night SD. Refit with tools/garmin-fit notes in the Project doc. */
   const P = {
-    from: '2026-12-13',            // WHOOP's last day; Garmin fills only fields WHOOP didn't score, on this day and after
-    hrvK: 1.1208,                  // WHOOP HRV = Garmin lastNightAvg × k (ln ratio 0.114 ± 0.035; 3.1 ms vs SD 12.6)
-    rhrShr: -1.04, rhrDay: 2.71,   // WHOOP RHR = Garmin sleep average HR − 1.04 (0.7 bpm, r 0.95); daily resting HR + 2.71 if no sleep HR (1.7)
-    rr: 1.98,                      // + rpm (0.25 vs SD 0.6)
-    slp: -10.5, bed: 4.9,          // asleep and in-bed minutes (15.6 and 9.6 vs SD 41 and 43); stages are Garmin's own, they don't convert
+    from: '2026-12-15',            // first day without WHOOP (last WHOOP upload 14 Dec, 7 pm); Garmin fills only fields WHOOP didn't score, from this day on
+    hrvK: 1.1230,                  // WHOOP HRV = Garmin lastNightAvg × k (3.2 ms vs SD 12.7; 1.120 first fortnight, 1.126 second, so stable)
+    rhrShr: -1.06, rhrDay: 2.71,   // WHOOP RHR = Garmin sleep average HR − 1.06 (0.7 bpm, r 0.95); daily resting HR + 2.71 if no sleep HR (1.7)
+    rr: 2.01,                      // + rpm (0.26 vs SD 0.6)
+    slp: -12.1, bed: 3.6,          // asleep and in-bed minutes (15.5 and 10.3 vs SD 40 and 41); stages are Garmin's own, they don't convert
     snb: 471, debtK: 0.55, debtMin: 10, // sleep need: baseline + debt + strain; debt = 0.55 × last night's shortfall, under 10 min = 0 (94% of 754 WHOOP nights within 15 min)
     sns: [0.29411, -2.50370, 8.14518], // need from strain = a·s² + b·s + c of the day before (0.4 min on 29 WHOOP nights)
     sp: [-41.3803, 0.3626, 0.3369, 0.7431], // WHOOP sleep performance since May 2025 = c + hours-vs-needed % + consistency + efficiency (CV 3.3 on 560 nights)
     recW: [1.5479, 1.5976, -0.6312, 0.0637], recA: [73.6154, 52.9477, 10.6254, -0.5171], // Replica settings "Reference + sleep" (CV 3.53 on WHOOP inputs)
     zw: [0.41, 1, 3.77, 15.1, 68.3, 95.4], aD: 11.29, aC: 0.563, // activity strain: WHOOP's own HR-only fit, on Garmin's zone seconds
-    lift: { push1: 1.2, pull: 2.08, push2: -0.71, legs: 4.56 }, // + strain for Garmin Strength by Orbit session (lifting MAE 0.51, cardio 0.77)
-    dD: 9.972, dK: 17.197, dB: 26.143, hrMax: 180, p0: 0.5, beta: 2, // day strain = 21·ln(ΣT activities + k·background HR + B)/lnD (1.0 LOO; 0.8 training days, 2.8 rest days, n 3)
+    lift: { push1: 1.2, pull: 2.08, push2: -0.84, legs: 4.62 }, // + strain for Garmin Strength by Orbit session (sd 0.24 to 0.75; cardio MAE 0.77)
+    dD: 9.933, dK: 17.0, dB: 25.894, hrMax: 180, p0: 0.5, beta: 2, // day strain = 21·ln(ΣT activities + k·background HR + B)/lnD (0.91 LOO; 0.73 training days, 1.9 rest days, n 5; rest days weighted ×3)
   };
   const clockM = s => { if (typeof s !== 'string' || !/^\d\d:\d\d$/.test(s)) return null; const t = +s.slice(0, 2) * 60 + +s.slice(3); return t >= 900 ? t - 1440 : t; };
   const addD = (s, n) => { const t = new Date(Date.parse(s + 'T00:00:00Z') + n * 864e5); return t.toISOString().slice(0, 10); };
@@ -3248,10 +3249,10 @@ function logBody(d) {
 /* v1.64: cardio and workout duration fold into one row (WHOOP fills both); open it to pick the cardio type or type minutes. */
 function extrasHTML(w, wl) {
   const c = w.cardio, open = !!ui.extrasOpen, dur = sessDur(w);
-  const bits = [c === null ? 'no cardio' : c?.done ? `${c.name} ${fmt(c.min || 0, 0)} min${c.src === 'whoop' ? ' (WHOOP)' : ''}` : `${(c?.name || S().cardio.name)} not logged`, dur ? `${fmtDur(dur)}${wl != null ? ' (WHOOP)' : ''}` : ''].filter(Boolean);
+  const bits = [c === null ? 'no cardio' : c?.done ? `${c.name} ${fmt(c.min || 0, 0)} min${c.src === 'whoop' ? ` (${devName(w.date)})` : ''}` : `${(c?.name || S().cardio.name)} not logged`, dur ? `${fmtDur(dur)}${wl != null ? ' (WHOOP)' : ''}` : ''].filter(Boolean);
   let h = `<button class="exsum" data-act="extras" aria-expanded="${open}"><span>Cardio and duration · ${esc(bits.join(' · '))}</span><span class="chev">${ICON.down}</span></button>`;
   if (!open) return h;
-  return h + cardioCard(w) + `<section class="card">${wl != null ? `<div class="fl"><span>Workout duration</span><b class="roval">${esc(fmtDur(wl * 60))} <small>WHOOP</small></b></div>` : `<label class="fl">Workout duration (min)<input class="in" id="wdur" inputmode="numeric" data-in="durmin" value="${w.durMin ?? ''}" placeholder="optional"></label>`}</section>`;
+  return h + cardioCard(w) + `<section class="card">${wl != null ? `<div class="fl"><span>Workout duration</span><b class="roval">${esc(fmtDur(wl * 60))} <small>${devName(w.date)}</small></b></div>` : `<label class="fl">Workout duration (min)<input class="in" id="wdur" inputmode="numeric" data-in="durmin" value="${w.durMin ?? ''}" placeholder="optional"></label>`}</section>`;
 }
 function readLogHTML(w) { // a past day's log to look at: nothing here can be changed until Edit
   const edit = `<button class="btn sm ghost" data-act="logedit">Edit</button>`, note = (w.note || '').trim();
@@ -3380,7 +3381,7 @@ function cardioCard(w) {
     <div class="chips">${cardioTypes().map(n => `<button class="chip" data-act="cardiotype" data-v="${esc(n)}">+ ${esc(n)}</button>`).join('')}</div></section>`;
   const c = w.cardio || { name: S().cardio.name, min: S().cardio.min };
   const acts = whoopCardio(w.date, c.name), wmin = Math.round(sum(acts.map(a => a.min || 0))), fromW = c.done && c.src === 'whoop' && wmin > 0;
-  return `<section class="card"><div class="card-h"><h2>${esc(c.name)}</h2>${c.done ? pill('good', fromW ? 'From WHOOP' : 'Done') : pill('', 'After lifting')}</div>
+  return `<section class="card"><div class="card-h"><h2>${esc(c.name)}</h2>${c.done ? pill('good', fromW ? 'From ' + devName(w.date) : 'Done') : pill('', 'After lifting')}</div>
     <div class="chips" role="group" aria-label="Cardio type">${cardioTypes().map(n => `<button class="chip ${n === c.name ? 'on' : ''}" data-act="cardiotype" data-v="${esc(n)}">${esc(n)}</button>`).join('')}</div>
     <div class="fields" style="grid-template-columns:repeat(2,minmax(0,1fr))">${fromW ? `<div class="fl"><span>Minutes</span><b class="roval">${fmt(c.min, 0)} min</b></div>` : `<label class="fl">Minutes<input class="in" id="cmin" inputmode="numeric" data-in="cmin" value="${c.min ?? ''}"></label>`}<label class="fl">Level or note<input class="in" id="clvl" data-in="clvl" value="${esc(c.lvl ?? '')}" placeholder="optional"></label></div>
     ${actChips(w.date, acts)}
@@ -3612,7 +3613,8 @@ function freshHTML() { // how current each source is, so lagging data is obvious
   // "MacroFactor" means intake and weight from any route: MacroFactor writes them to Apple Health, so Health Auto Export keeps it fresh without an upload.
   const one = (name, d) => { const age = d ? diffDays(d, t) : null, tone = d == null ? 'warn' : age <= 1 ? 'good' : age <= 3 ? '' : 'warn'; return `<span class="pill plain ${tone}" title="${esc(d ? `${name}: latest ${fmtDate(d)}` : `${name}: nothing yet`)}" aria-label="${esc(d ? `${name}, latest ${fmtDate(d)}` : `${name}, nothing yet`)}">${esc(name)}</span>`; };
   const hd = latestWith('stpi') || latestWith('hp');
-  return `<div class="chips one" aria-label="Latest data from each source">${one('WHOOP', wd)}${one('MacroFactor', md)}${hd ? one('Apple Health', hd) : ''}</div>`;
+  const gEnd = typeof GARMIN_M !== 'undefined' && t >= GARMIN_M.P.from; // v1.125: after WHOOP, the pill is Garmin's
+  return `<div class="chips one" aria-label="Latest data from each source">${gEnd ? one('Garmin', latestWith('g')) : one('WHOOP', wd)}${one('MacroFactor', md)}${hd ? one('Apple Health', hd) : ''}</div>`;
 }
 /* Partly logged days (v1.35): MacroFactor's prompt, here. Shown while any flagged day in the last 3 weeks is unanswered;
    answered ones stay listed with their answer so a slip can be undone. */
@@ -3794,7 +3796,7 @@ function vData() {
   const impBox = src => { const p = ui.imp[src]; if (!p) return '';
     return `<div class="prev" id="imp-${src}"><div class="card-h"><b>Ready to import</b></div><p><b>${esc(p.summary)}</b></p><p class="dim">${esc(previewRange(p.days))}</p><p class="xs muted">From ${esc(p.files.join(', '))}.</p>
       <div class="btnrow"><button class="btn" data-act="doimport" data-v="${src}">Import</button><button class="link dim" data-act="cancelimp" data-v="${src}">Cancel</button></div></div>`; };
-  h += `<section class="card"><div class="card-h"><h2>WHOOP</h2><span class="eyebrow">recovery · HRV · sleep · strain</span></div>
+  h += `<section class="card"><div class="card-h"><h2>WHOOP</h2><span class="eyebrow">history · to 14 Dec 2026</span></div>
     <details class="info"><summary>How to export</summary><ol class="steps"><li>In the WHOOP app, open the menu and choose <b>Data Export</b>.</li><li>WHOOP emails you a download link, usually within minutes.</li><li>Choose the .zip below. Only needed for the journal (alcohol); everything else syncs by itself.</li></ol></details>
     <div class="drop" data-drop="whoop"><label class="btn sm ghost filebtn">Choose file<input type="file" class="vh" id="f_whoop" accept=".zip,.csv,text/csv,application/zip" multiple data-in="fwhoop"></label><span class="xs muted">${last('whoop')}</span></div>${impBox('whoop')}</section>`;
   h += `<section class="card"><div class="card-h"><h2>MacroFactor</h2><span class="eyebrow">intake · weight · expenditure</span></div>
@@ -3832,7 +3834,9 @@ const CHEV6 = '<svg class="chev6" viewBox="0 0 6 10" fill="none" stroke="#8e9293
 const INFO = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg>';
 const wArr = (up, good) => `<svg class="warr" viewBox="0 0 10 9" aria-hidden="true"><path d="${up ? 'M1 7l4-5 4 5z' : 'M1 2l4 5 4-5z'}" fill="${good ? WC.up : WC.dn}"/></svg>`;
 const wDay = () => ui.np?.d || addDays(today(), ui.dayOff || 0);
-const wSrc = d => `<span class="wsrc">WHOOP · ${d === today() ? 'today' : esc(fmtDow(d) + ' ' + fmtDate(d))}</span>`;
+/* v1.125: which device a day's scores came from (Orbit's Garmin rebuild tags its days src 'g'). */
+const devName = d => STATE.d[d]?.src === 'g' ? 'Garmin' : 'WHOOP';
+const wSrc = d => `<span class="wsrc">${devName(d)} · ${d === today() ? 'today' : esc(fmtDow(d) + ' ' + fmtDate(d))}</span>`;
 const wHM = m => m == null ? '–' : hm(m); // 7:24
 function wSpan(on, off) { // "11:21 pm – 8:01 am", or "12:27 – 8:15 am" when both share am/pm
   const a = clockMin(on), b = clockMin(off); if (a == null || b == null) return '';
@@ -4063,7 +4067,7 @@ function vHealth() {
       line = v == null ? `<em class="nil">No reading · normal ${rng}</em>` : r.state === 'within' ? `<em>✓ within ${rng}</em>` : hmOk(k, r) ? `<em>✓ ${r.state} ${rng}</em>` : `<em class="warn">${r.state} ${rng}</em>`; }
     return `<button class="hmt" data-act="nav" data-s="trend" data-m="${k}" data-d="${d}"><span class="wlab">${esc(lab)}</span><b class="wnum">${v == null ? '–' : fv(v)}${v != null ? `<small>${esc(unit)}</small>` : ''}</b>${bar}${line}</button>`;
   };
-  h += `<div class="hmg">${HM_KEYS.map(tile).join('')}</div>`;
+  h += `<div class="hmg">${HM_KEYS.filter(k => k !== 'skt' || dayVal(d, 'skt') != null || typeof GARMIN_M === 'undefined' || d < GARMIN_M.P.from).map(tile).join('')}</div>`; // v1.125: the Venu 3 has no skin temperature
   const days = [6, 5, 4, 3, 2, 1, 0].map(i => addDays(d, -i));
   h += `<section class="wcard"><div class="card-h"><h2>Last 7 nights</h2><span class="eyebrow">in range</span></div><div class="hm7">${days.map(x => { const c = inRangeCount(x), cls = !c.of ? 'nil' : c.n === c.of ? 'ok' : 'warn';
     return `<button class="${cls}${x === d ? ' on' : ''}" data-act="navday" data-d="${x}" aria-label="${esc(fmtDow(x) + ' ' + fmtDate(x))}: ${c.of ? `${c.n} of ${c.of} in range` : 'no range'}" aria-current="${x === d}"><span>${c.of ? c.n : '–'}</span><small>${esc(fmtDow(x)[0])}</small></button>`; }).join('')}</div></section>`;
@@ -5915,18 +5919,20 @@ const Helper = {
   card() {
     const u = this.url();
     if (!u || ui.helperEdit) return `<section class="card"><div class="card-h"><h2>Automatic sync</h2><span class="eyebrow">sync helper</span></div>
-      <p class="small dim">Add your sync helper's address to see when WHOOP and Apple Health last came in.</p>
+      <p class="small dim">Add your sync helper's address to see when Garmin and Apple Health last came in.</p>
       <label class="fl">Helper address<input class="in left" id="hl_u" value="${esc(u)}" placeholder="https://orbit-sync.yourname.workers.dev" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
       <div class="btnrow"><button class="btn sm" data-act="helpersave">Save</button>${u ? '<button class="link dim" data-act="helpercancel">Cancel</button>' : ''}</div></section>`;
     this.refresh();
-    const w = this.st?.whoop, h = this.st?.health, wAt = this.when(w?.checkedAt), hAt = this.when(h?.at);
-    const wPill = !this.st ? pill('', this.err ? 'Unknown' : 'Checking…') : !w.connected ? pill('warn', 'Not connected') : w.error ? pill('bad', 'Problem') : !w.checkedAt || Date.now() - w.checkedAt > 75 * 60e3 ? pill('warn', 'Behind') : pill('good', 'Running');
+    const w = this.st?.whoop, h = this.st?.health, g = this.st?.garmin, wAt = this.when(w?.checkedAt), hAt = this.when(h?.at), gAt = this.when(g?.checkedAt);
+    const wPill = !this.st ? pill('', this.err ? 'Unknown' : 'Checking…') : w.ended ? pill('', 'Ended') : !w.connected ? pill('warn', 'Not connected') : w.error ? pill('bad', 'Problem') : !w.checkedAt || Date.now() - w.checkedAt > 75 * 60e3 ? pill('warn', 'Behind') : pill('good', 'Running');
+    const gPill = !this.st ? '' : !g ? pill('', 'Not set up') : g.error ? pill('bad', 'Problem') : !g.checkedAt || Date.now() - g.checkedAt > 40 * 60e3 ? pill('warn', 'Behind') : pill('good', 'Running'); // v1.125: Garmin pulls every 10 min
     const hPill = !this.st ? '' : !h?.at ? pill('', 'Not set up') : Date.now() - h.at > 36 * 3600e3 ? pill('warn', 'Behind') : pill('good', 'Running');
     return `<section class="card"><div class="card-h"><h2>Automatic sync</h2><span class="eyebrow">sync helper</span></div>
-      <ul class="rows"><li><span>WHOOP</span>${wPill}<span class="sub">${this.st ? (wAt ? `Last sync ${esc(wAt)}` : 'Not synced yet') : '&nbsp;'}${w && w.history && w.history !== 'complete' ? ` · history filling in, next ${esc(w.history)}` : ''}</span></li>
+      <ul class="rows"><li><span>Garmin</span>${gPill}<span class="sub">${this.st ? (gAt ? `Last sync ${esc(gAt)}` : 'Not synced yet') : '&nbsp;'}</span></li>
+        <li><span>WHOOP</span>${wPill}<span class="sub">${this.st ? (w?.ended ? `Membership ended · last data ${esc(this.when(w.dataAt) || '–')}` : wAt ? `Last sync ${esc(wAt)}` : 'Not synced yet') : '&nbsp;'}${w && !w.ended && w.history && w.history !== 'complete' ? ` · history filling in, next ${esc(w.history)}` : ''}</span></li>
         <li><span>Apple Health</span>${hPill}<span class="sub">${this.st ? (hAt ? `Last received ${esc(hAt)}` : 'Nothing received yet') : '&nbsp;'}</span></li>
-        ${(() => { const c = [[w?.dataAt, `${w?.dataWhat || 'WHOOP'}${w?.dataWhat ? ' from WHOOP' : ''}`], [h?.dataAt, 'Apple Health']].filter(x => x[0]).sort((a, b) => b[0] - a[0])[0]; return c ? `<li><span>Latest data</span><span class="sub">${esc(this.when(c[0]))} · ${esc(c[1])}</span></li>` : ''; })()}</ul>
-      ${w?.error ? `<p class="small" style="color:var(--bad-ink)">${esc(w.error)}</p>` : ''}${this.err ? `<p class="small" style="color:var(--warn-ink)">${esc(this.err)}</p>` : ''}
+        ${(() => { const c = [[w?.dataAt, `${w?.dataWhat || 'WHOOP'}${w?.dataWhat ? ' from WHOOP' : ''}`], [g?.dataAt, 'Garmin'], [h?.dataAt, 'Apple Health']].filter(x => x[0]).sort((a, b) => b[0] - a[0])[0]; return c ? `<li><span>Latest data</span><span class="sub">${esc(this.when(c[0]))} · ${esc(c[1])}</span></li>` : ''; })()}</ul>
+      ${w?.error && !w.ended ? `<p class="small" style="color:var(--bad-ink)">${esc(w.error)}</p>` : ''}${g?.error ? `<p class="small" style="color:var(--bad-ink)">Garmin: ${esc(g.error)}</p>` : ''}${this.err ? `<p class="small" style="color:var(--warn-ink)">${esc(this.err)}</p>` : ''}
       
       <div class="btnrow"><button class="link" data-act="helperrefresh">Refresh</button><button class="link dim" data-act="helperedit" style="margin-left:auto">Change address</button></div></section>`;
   },
@@ -5962,8 +5968,9 @@ const Helper = {
     const hae = !!this.st?.health?.at;
     return `<section class="card"><div class="card-h"><h2>What syncs by itself</h2></div>
       <ul class="rows">
-        <li><span><b>Automatic</b></span><span class="sub">WHOOP: everything, within a minute (steps and strain every 5 min).<br>Apple Health${hae ? '' : ' (once Health Auto Export is set up)'}: steps, food, weight, headphone level, hourly.<br>Your logs and settings: every device, as you go.</span></li>
-        <li><span><b>Needs a file</b></span><span class="sub">MacroFactor's trend weight, expenditure and targets (.xlsx). Orbit estimates the first two until then.<br>Headphone listening time (full Health export).<br>WHOOP journal, e.g. alcohol (WHOOP export).</span></li>
+        <li><span><b>Automatic</b></span><span class="sub">Garmin: sleep, HRV, heart rate, steps and activities, every 10 min; Orbit works out Recovery, Strain and sleep from them.<br>Apple Health${hae ? '' : ' (once Health Auto Export is set up)'}: steps, food, weight, headphone level, hourly.<br>Your logs and settings: every device, as you go.</span></li>
+        <li><span><b>Needs a file</b></span><span class="sub">MacroFactor's trend weight, expenditure and targets (.xlsx). Orbit estimates the first two until then.<br>Headphone listening time (full Health export).</span></li>
+        <li><span><b>Asked in Orbit</b></span><span class="sub">Alcohol, each morning on Today (WHOOP's journal ended with it).</span></li>
       </ul></section>`;
   },
 };

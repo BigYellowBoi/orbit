@@ -22,14 +22,14 @@ const ok = (c, msg) => { if (c) passes++; else { fails++; console.log('FAIL', ms
     bump(); const n = sweepGarmin(); const x = STATE.d[t], before = STATE.d[addDays(t, -3)];
     const n2 = sweepGarmin(); // nothing new: no change, nothing marked
     STATE.d[t].g = { ...STATE.d[t].g, hrv: 60 }; const n3 = sweepGarmin();
-    return { n, n2, n3, src: x.src, gk: x.gk, rec: x.rec, rec2: STATE.d[t].rec, str: x.str, sp: x.sp, hrv: STATE.d[t].hrv, alc: STATE.d[t].alc, acts: x.acts.map(a => a.n + ':' + a.src).join(), whoop: before.rec, whoopSrc: before.src, from };
+    return { n, n2, n3, src: x.src, gk: x.gk, rec: x.rec, rec2: STATE.d[t].rec, str: x.str, sp: x.sp, hrv: STATE.d[t].hrv, hrvExp: Math.round(60 * GARMIN_M.P.hrvK * 10) / 10, alc: STATE.d[t].alc, acts: x.acts.map(a => a.n + ':' + a.src).join(), whoop: before.rec, whoopSrc: before.src, from };
   });
   ok(r.n === 3, '3 days filled from the switch day to today: ' + r.n);
   ok(r.src === 'g' && r.gk.includes('rec') && r.gk.includes('str') && !r.gk.includes('alc'), 'filled keys tagged; his own alcohol answer kept');
   ok(r.rec >= 1 && r.rec <= 99 && r.str > 0 && r.str <= 21 && r.sp > 0, `recovery ${r.rec}, strain ${r.str}, sleep ${r.sp}`);
   ok(r.acts === 'Weightlifting:g', 'Garmin Strength shows as Weightlifting');
   ok(r.n2 === 0, 'running again with no new data changes nothing');
-  ok(r.n3 >= 1 && r.hrv === 67.2 && r.rec2 < r.rec, 'new Garmin HRV recomputes recovery (' + r.rec + ' → ' + r.rec2 + ')');
+  ok(r.n3 >= 1 && r.hrv === r.hrvExp && r.rec2 < r.rec, 'new Garmin HRV recomputes recovery (' + r.rec + ' → ' + r.rec2 + ')');
   ok(r.whoop != null && r.whoopSrc === undefined, 'WHOOP days before the switch untouched');
   ok(await p.evaluate(() => typeof GH === 'undefined' || !!GH.meta), 'sync loaded');
   await p.evaluate(() => { go('today'); render(true); }); await p.waitForTimeout(300);
@@ -48,6 +48,19 @@ const ok = (c, msg) => { if (c) passes++; else { fails++; console.log('FAIL', ms
     GH.merge(pth, { items }); return [STATE.d[t].g.stp, STATE.d[t].alc].join();
   });
   ok(m === 'nogh' || m === '777,true', 'merge: repo g wins, local field edits win: ' + m);
+  // v1.125: after WHOOP, the labels follow the device
+  const v = await p.evaluate(() => {
+    const t = today(); go('health'); ui.np = { d: t }; render(true);
+    const skt = /Skin temp/.test($('#view').textContent);
+    const fresh = freshHTML();
+    let sync = '';
+    if (typeof Helper !== 'undefined') { const now = Date.now(); Helper.url = () => 'https://h.example'; Helper.refresh = () => {}; Helper.st = { whoop: { connected: true, ended: '2026-12-14', dataAt: now - 864e5 }, garmin: { checkedAt: now - 5 * 60e3, dataAt: now - 6e5 }, health: { at: now } }; sync = Helper.card(); }
+    return { skt, fresh, sync, src: wSrc(t) };
+  });
+  ok(!v.skt, 'Health monitor drops skin temperature on Garmin days');
+  ok(/>Garmin</.test(v.fresh) && !/>WHOOP</.test(v.fresh), 'Body freshness pill is Garmin after the switch');
+  ok(/Garmin · /.test(v.src), 'source line names Garmin');
+  ok(!v.sync || (/Garmin<\/span><span class="pill good">Running/.test(v.sync) && /Ended/.test(v.sync) && /Membership ended/.test(v.sync)), 'sync card: Garmin running, WHOOP ended');
   ok(!errs.length, 'no page errors: ' + errs.join(' | '));
   console.log(`${passes} passed, ${fails} failed`); await b.close(); process.exit(fails ? 1 : 0);
 })();
