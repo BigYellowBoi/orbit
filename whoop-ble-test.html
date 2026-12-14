@@ -92,7 +92,7 @@ function handle(raw){
       rec.meta.end++;
       const token=Array.from(raw.subarray(21,29));
       curTrim=u32(raw,21);
-      if(draining){ ack(cmd(C.HIST_RESULT, token, seq++)); }
+      if(draining){ ack(cmd(C.HIST_RESULT, [1,...token], seq++)); } // 01 = chunk committed, then the verbatim token
       if(draining && write_page && curTrim>=write_page-1) finishDrain('caught up to write pointer');
     } else if(mt===3){ rec.meta.complete++; if(draining) finishDrain('HISTORY_COMPLETE'); }
   }
@@ -117,7 +117,7 @@ function finishDrain(why){
 document.getElementById('connect').onclick=async()=>{
   try{
     if(!navigator.bluetooth){log('No navigator.bluetooth. Enable beacio, or use Bluefy.','err');return;}
-    log(`framing self-test: ${hex(cmd(0x91,[1],1))==='aa0108000001e67123019101363e5c8d'?'OK':'FAIL'}`,'dim');
+    log(`framing self-test: ${hex(cmd(0x91,[1],1))==='aa0108000001e67123019101363e5c8d'&&hex(cmd(23,[1,...hx('41b6010010000000')],0))==='aa0110000001e0d12300170141b6010010000000667da4fb'?'OK':'FAIL'}`,'dim');
     device=await navigator.bluetooth.requestDevice({filters:[{services:[SVC]}],optionalServices:[SVC]});
     server=await device.gatt.connect(); log('connected','ok');
     const svc=await server.getPrimaryService(SVC);
