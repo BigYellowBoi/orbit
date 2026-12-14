@@ -27,6 +27,7 @@
   <button id="pull" class="sec" disabled>Pull night</button>
   <button id="stop" class="sec" disabled>Stop</button>
   <button id="save" class="sec" disabled>Download JSON</button>
+  <button id="rr" class="sec" disabled>Re-read 8-14 Dec</button>
 </div>
 <div id="stat">Not started.</div>
 <div id="log"></div>
@@ -73,6 +74,8 @@ function handle(raw){
     const command=raw[10], ok=raw[12]===1;
     if(command===C.BATTERY && ok){ rec.battery=raw[13]; log('battery '+raw[13]+'%','dim'); }
     if(command===C.DATA_RANGE && ok){
+      lastRange={ptr:u32(raw,18),write:u32(raw,22),trim:u32(raw,26),wrap:u32(raw,30),cap:u32(raw,34),ptime:raw.length>=70?u32(raw,62):0};
+      if(rangeWait){const w=rangeWait;rangeWait=null;w(lastRange);}
       const p=raw.subarray(13,raw.length-4);
       const rp=u32(p,5), wp=u32(p,9), tp=u32(p,13), tot=u32(p,21);
       write_page=wp; startTrim=tp; curTrim=tp;
@@ -88,6 +91,7 @@ function handle(raw){
   } else if(t===49){ // METADATA
     const mt=raw[10];
     if(mt===1) rec.meta.start++;
+    else if(mt===2 && rrMode){ rec.meta.end++; rrEnds.push(Array.from(raw.subarray(21,29))); }
     else if(mt===2){ // HISTORY_END: echo 8-byte token (trim u32 + wrap u32) to advance
       rec.meta.end++;
       const token=Array.from(raw.subarray(21,29));
@@ -127,7 +131,7 @@ document.getElementById('connect').onclick=async()=>{
       chars[u].addEventListener('characteristicvaluechanged',e=>{const v=new Uint8Array(e.target.value.buffer);for(const fr of reasm[u].feed(v))handle(fr);});
     }
     log('subscribed. Tap "Pull night".','ok');
-    document.getElementById('pull').disabled=false;
+    document.getElementById('pull').disabled=false; document.getElementById('rr').disabled=false;
   }catch(e){log('connect failed: '+e,'err'); if(/auth|encrypt/i.test(''+e))log('bond failed; put strap in blue pairing mode and retry.','warn');}
 };
 
@@ -140,7 +144,82 @@ document.getElementById('pull').onclick=async()=>{
   await send(cmd(C.SEND_HIST,[0],4)); // begin; each HISTORY_END ack pulls the next chunk
 };
 
-document.getElementById('stop').onclick=()=>finishDrain('stopped');
+
+// ---- Re-read past nights (trim rewind; wearable5.0 FINDINGS §17 / REREAD_HISTORY.md) ----
+// SET_READ_POINTER(33)+GET_DATA_RANGE give a page's stored time -> binary search. During a transfer,
+// 23 with 01+older page+wrap moves trim back and the strap serves from there; each chunk is acked with
+// 01 + its own token until the night ends; at the end 23 with the ORIGINAL trim restores the strap.
+const NIGHTS=[["2026-12-08","2026-12-07 22:21","2026-12-08 05:52"],["2026-12-09","2026-12-08 22:04","2026-12-09 05:53"],
+  ["2026-12-10","2026-12-09 23:05","2026-12-10 09:05"],["2026-12-11","2026-12-10 23:06","2026-12-11 06:45"],
+  ["2026-12-12","2026-12-11 23:21","2026-12-12 05:45"],["2026-12-13","2026-12-12 21:12","2026-12-13 05:35"],
+  ["2026-12-14","2026-12-13 22:40","2026-12-14 06:02"]];
+const PAD=45*60;
+let rrMode=false, rrEnds=[], rangeWait=null, lastRange=null, rrStop=false;
+function tsL(s){return Date.parse(s.replace(' ','T')+':00+10:00')/1000;}
+function fmtL(t){return new Date((t+36000)*1000).toISOString().slice(5,16).replace('T',' ');}
+function le32(v){return[v&0xff,(v>>>8)&0xff,(v>>>16)&0xff,(v>>>24)&0xff];}
+function getRange(){return new Promise(res=>{rangeWait=res;send(cmd(C.DATA_RANGE,[0],seq++));
+  setTimeout(()=>{if(rangeWait===res){rangeWait=null;res(null);}},3000);});}
+async function timeOf(page,wrap){await send(cmd(33,[...le32(page),...le32(wrap)],seq++));await sleep(120);const r=await getRange();return r?r.ptime:0;}
+function pageWrap(b,r){const p=r.write-b;return p>=0?[p,r.wrap]:[p+r.cap,r.wrap-1];}
+async function findPage(when,r){
+  async function at(b){for(let off=0;off<=2048;off+=32)for(const c of [...new Set([b-off,b+off])].sort((x,y)=>x-y)){
+      if(c<1||c>=r.cap-100)continue;const t=await timeOf(...pageWrap(c,r));if(t&&t!==0xFFFFFFFF)return[c,t];}
+    throw new Error('no page with a stored time near the search point');}
+  let lo=1,hi=r.cap-200;
+  while(hi-lo>8){const[b,t]=await at((lo+hi)>>1);if(t>when)lo=Math.max(lo,b);else hi=Math.min(hi,b);}
+  const[b,t]=await at(hi);return[pageWrap(b,r),t];
+}
+async function firstChunk(){rrEnds=[];await send(cmd(C.SEND_HIST,[0],seq++));const end=Date.now()+15000;
+  while(Date.now()<end&&!rrEnds.length)await sleep(50);return rrEnds.length>0;}
+async function readSpan(name,start,stop,r0,res){
+  log(`[${name}] ${fmtL(start)} -> ${fmtL(stop)}`,'dim');
+  if(!await firstChunk()){log('  no first chunk; skipped','warn');return;}
+  const[[page,wrap],t]=await findPage(start,r0);
+  if(Math.abs(t-start)>3600){log(`  ring doesn't reach it (nearest ${fmtL(t)}); skipped`,'warn');await send(cmd(C.ABORT_HIST,[],seq++));return;}
+  const i0=rec.records.length; rrEnds=[];
+  await send(cmd(C.HIST_RESULT,[1,...le32(page),...le32(wrap)],seq++));
+  const t0=Date.now(); let last=Date.now(), acked=0, seen=i0, retried=false, newest=0;
+  while(Date.now()-last<20000 && !rrStop){
+    if(rec.records.length>seen){seen=rec.records.length;last=Date.now();}
+    if(rrEnds.length>acked){acked=rrEnds.length;last=Date.now();
+      const got=rec.records.slice(i0); const k=got.findIndex(x=>x[0]<=stop);
+      if(k>=0){newest=0;for(let j=k;j<got.length;j++)if(got[j][0]>newest)newest=got[j][0];}
+      if(k>=0&&newest>=stop)break;
+      if(k>=0)ack(cmd(C.HIST_RESULT,[1,...rrEnds[rrEnds.length-1]],seq++));
+      const el=(Date.now()-t0)/1000;
+      statEl.innerHTML=`<b>${name}</b> ${newest?fmtL(newest):'seeking'}<br><span class="dim">${(rec.records.length-i0).toLocaleString()} records · ${(el?(rec.records.length-i0)/el:0).toFixed(0)}/s · ${newest?((newest-start)/el).toFixed(0):0}x realtime</span>`;
+    }
+    if(rec.records.length===i0&&!retried&&Date.now()-last>8000){ // fw 50.44: first transfer after the move is empty
+      retried=true;log('  empty after seek; new transfer from moved trim','dim');
+      await send(cmd(C.ABORT_HIST,[],seq++));await sleep(1000);rrEnds=[];acked=0;await send(cmd(C.SEND_HIST,[0],seq++));last=Date.now();}
+    await sleep(20);
+  }
+  const secs=(Date.now()-t0)/1000, n=rec.records.slice(i0).filter(x=>x[0]>=start&&x[0]<=stop).length;
+  res[name]={start,stop,n,received:rec.records.length-i0,chunks:acked,secs:+secs.toFixed(1),rate:+((rec.records.length-i0)/secs).toFixed(0)};
+  log(`  ${n.toLocaleString()} records in ${secs.toFixed(0)} s (${res[name].rate}/s, ${acked} chunks)`,'ok');
+}
+document.getElementById('rr').onclick=async()=>{
+  ['pull','rr','save'].forEach(i=>document.getElementById(i).disabled=true);document.getElementById('stop').disabled=false;
+  rrMode=true;rrStop=false;rec.records=[];const res={};rec.reread={nights:res};
+  await send(CLIENT_HELLO);await sleep(800);
+  const r0=await getRange(); if(!r0){log('no range reply','err');rrMode=false;return;}
+  const tw=r0.trim<=r0.write?r0.wrap:r0.wrap-1; rec.reread.before={...r0,trim_wrap:tw};
+  log(`strap trim ${r0.trim} wrap ${tw}; restoring there at the end`,'dim');
+  const T0=Date.now();
+  try{ for(const[d,on,off]of NIGHTS){ if(rrStop)break; await readSpan(d,tsL(on)-PAD,tsL(off)+PAD,r0,res); await send(cmd(C.ABORT_HIST,[],seq++)); await sleep(800);} }
+  catch(e){log('re-read error: '+e,'err');}
+  log('restoring trim...','dim'); let ok=false;
+  for(let k=0;k<3&&!ok;k++){ try{ if(await firstChunk()){ await send(cmd(C.HIST_RESULT,[1,...le32(r0.trim),...le32(tw)],seq++)); await sleep(1000);}
+      await send(cmd(C.ABORT_HIST,[],seq++)); await sleep(1000); const r1=await getRange(); ok=!!r1&&r1.trim===r0.trim;
+      log(`  trim now ${r1&&r1.trim} (was ${r0.trim})`,ok?'ok':'warn'); }catch(e){log('restore error: '+e,'err');break;} }
+  rec.reread.restored=ok; rec.reread.total_s=(Date.now()-T0)/1000; rrMode=false;
+  const tot=Object.values(res).reduce((a,x)=>a+x.received,0), ts=Object.values(res).reduce((a,x)=>a+x.secs,0);
+  statEl.innerHTML=`<b>${tot.toLocaleString()}</b> records · ${Object.keys(res).length} nights<br><span class="dim">${(tot/ts).toFixed(0)}/s average while streaming · restored ${ok?'yes':'NO'}</span>`;
+  log(ok?'done. Download JSON and send it to me.':'done, but trim not confirmed restored (harmless: next pull re-sends days). Send JSON.',ok?'ok':'warn');
+  ['pull','rr','save'].forEach(i=>document.getElementById(i).disabled=false);document.getElementById('stop').disabled=true;
+};
+document.getElementById('stop').onclick=()=>{ if(rrMode){rrStop=true;log('stopping after this step...','warn');} else finishDrain('stopped'); };
 document.getElementById('save').onclick=()=>{
   const blob=new Blob([JSON.stringify(rec)],{type:'application/json'});
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=`whoop5_night_${Date.now()}.json`;a.click();
