@@ -428,7 +428,7 @@ const WACT = {
   navlog: el => { const d = el.dataset.d; if (d === today()) navOpen('today', {}); else navOpen('log', { d }); },
   wscroll: el => reveal('#' + el.dataset.id),
   winfo: el => infoSheet(el.dataset.k),
-  alc: el => { const d = el.dataset.d, v = el.dataset.v === '1'; setAlc(d, v); ui.alcEdit = null; changed('dy', d); render(true); },
+  alc: el => { const d = el.dataset.d, v = el.dataset.v === '1'; setAlc(d, v); ui.alcEdit = null; changed('dy', d); if (typeof sweepGarmin === 'function') sweepGarmin(); render(true); }, // v1.127: the answer feeds Garmin Strain's overnight load
   alcedit: el => { ui.alcEdit = el.dataset.d; render(true); },
 };
 Object.assign(VIEWS, { health: vHealth, sleep: vSleep, recovery: vRecovery, strain: vStrain, activity: vActivity, trend: vTrend, alcohol: vAlcohol });

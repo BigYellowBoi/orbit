@@ -71,7 +71,11 @@ const GARMIN_M = (() => {
     recW: [1.5479, 1.5976, -0.6312, 0.0637], recA: [73.6154, 52.9477, 10.6254, -0.5171], // Replica settings "Reference + sleep" (CV 3.53 on WHOOP inputs)
     zw: [0.41, 1, 3.77, 15.1, 68.3, 95.4], aD: 11.29, aC: 0.563, // activity strain: WHOOP's own HR-only fit, on Garmin's zone seconds
     lift: { push1: 1.2, pull: 2.08, push2: -0.84, legs: 4.62 }, // + strain for Garmin Strength by Orbit session (sd 0.24 to 0.75; cardio MAE 0.77)
-    dD: 9.933, dK: 17.0, dB: 25.894, hrMax: 180, p0: 0.5, beta: 2, // day strain = 21·ln(ΣT activities + k·background HR + B)/lnD (0.91 LOO; 0.73 training days, 1.9 rest days, n 5; rest days weighted ×3)
+    dD: 9.897, dK: 15.68, dB: 14.955, hrMax: 180, p0: 0.5, beta: 2, // day strain = 21·ln(ΣT activities + k·background HR + B·(share of day + overnight))/lnD
+    nDev: 0.317, nAlc: 3.129, // v1.127 overnight load, as multiples of B: per bpm of sleeping RHR above the median of the 14 nights before, and after alcohol (his Orbit answer).
+    // Fitted on 713 WHOOP days (2025 to 14 Dec 2026; day strain vs its own activities): CV 1.37 → 1.26, alcohol mornings −1.07 → +0.02. On the Garmin
+    // overlap (B, k, lnD refitted with these fixed): LOO 0.91 → 0.70, rest days 1.89 → 0.56, alcohol bias −0.67 → −0.13. WHOOP's day starts at sleep onset,
+    // so this load is there on waking; only end-of-day totals were fitted, so how it splits between night and day is not measured.
   };
   const clockM = s => { if (typeof s !== 'string' || !/^\d\d:\d\d$/.test(s)) return null; const t = +s.slice(0, 2) * 60 + +s.slice(3); return t >= 900 ? t - 1440 : t; };
   const addD = (s, n) => { const t = new Date(Date.parse(s + 'T00:00:00Z') + n * 864e5); return t.toISOString().slice(0, 10); };
@@ -95,10 +99,16 @@ const GARMIN_M = (() => {
   }
   /* f = share of the waking day so far (1 for a finished day). B is the load of a whole ordinary day, so it builds from wake to
      midnight; at f 1 this is the fitted model exactly. v1.126: B used to count in full from midnight, so Strain read 6.9 on waking. */
-  function dayStrain(g, rhr, sess, f = 1) {
+  function dayStrain(g, rhr, sess, f = 1, night = 0) { // night: overnight load multiple (v1.127), counted in full from wake
     if (!g.hh && !(g.acts || []).length) return null;
     let T = 0; for (const a of g.acts || []) T += Math.exp(actStrain(a, sess) * P.aD / 21) - P.aC;
-    return Math.min(21, Math.max(0, 21 * Math.log(Math.max(1, T + P.dK * bgT(g, rhr) + P.dB * f)) / P.dD));
+    return Math.min(21, Math.max(0, 21 * Math.log(Math.max(1, T + P.dK * bgT(g, rhr) + P.dB * (f + night))) / P.dD));
+  }
+  function nightLoad(work, d) { // sleeping RHR above the median of the 14 nights before (≥ 7 of them), and alcohol
+    const x = work[d] || {}, prev = [];
+    for (let i = 1; i <= 14; i++) { const r = work[addD(d, -i)]?.rhr; if (r != null) prev.push(r); }
+    const dev = x.rhr != null && prev.length >= 7 ? Math.max(0, x.rhr - median(prev)) : 0;
+    return P.nDev * dev + P.nAlc * (x.alc ? 1 : 0);
   }
   function dayShare(g, nowMin) { // wake (g.off) → 0, midnight → 1; before wake, or no sleep yet, the share of the day since midnight
     if (nowMin == null) return 1;
@@ -161,7 +171,7 @@ const GARMIN_M = (() => {
         if (a.zs && a.min) o.z = a.zs.map(s => Math.round(s / 60 / a.min * 1000) / 10);
         for (const k in o) if (o[k] == null) delete o[k]; return o;
       }));
-      if (!has('str') && rhr != null) { const s = dayStrain(g, rhr, sess, d === to ? dayShare(g, nowMin) : 1); set('str', s == null ? null : Math.round(s * 10) / 10); }
+      if (!has('str') && rhr != null) { const s = dayStrain(g, rhr, sess, d === to ? dayShare(g, nowMin) : 1, nightLoad(work, d)); set('str', s == null ? null : Math.round(s * 10) / 10); }
       set('stp', g.stp); set('kb', g.kb);
       Object.assign(x, f);
       const gk = Object.keys(f).filter(k => FILL.includes(k)).sort(), next = gk.length ? { ...f, src: 'g', gk } : null;
@@ -194,5 +204,5 @@ const GARMIN_M = (() => {
     }
     return { res, from, to: Object.keys(hid).sort().pop(), fill: f, hid };
   }
-  return { gmap, gfill, compare, replay, dayShare, hist, HB, HLO, P, actStrain, dayStrain };
+  return { gmap, gfill, compare, replay, dayShare, nightLoad, hist, HB, HLO, P, actStrain, dayStrain };
 })();

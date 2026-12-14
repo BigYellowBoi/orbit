@@ -64,6 +64,15 @@ ok(r2[d0] && r2[d0].hrv === Math.round(80 * P.hrvK * 10) / 10 && r2[d0].rec < x.
   const td = Object.keys(days).sort().pop(), rd = { ...days, [td]: { g: { ...days[td].g, acts: [], hh: { 60: 100, 90: 6 } } } }, early = G.gfill(rd, () => 'legs', td, undefined, 6 * 60 + 5)[td], late = G.gfill(rd, () => 'legs', td, undefined, 23 * 60 + 59)[td], none = G.gfill(rd, () => 'legs', td)[td];
   ok(early.str < late.str && late.str <= none.str + 1e-9, `today's strain grows through the day (${early.str} at 6:05, ${late.str} at 23:59)`);
 }
+{ // v1.127: overnight load (sleeping RHR above usual, alcohol) is there on waking
+  const td = Object.keys(days).sort().pop(), rd = { ...days, [td]: { g: { ...days[td].g, acts: [], hh: { 60: 100 } } } }, wake = 6 * 60;
+  const at = dd => G.gfill(dd, () => null, td, undefined, wake)[td].str;
+  const calm = at(rd), drank = at({ ...rd, [td]: { ...rd[td], alc: true } }), hot = at({ ...rd, [td]: { ...rd[td], g: { ...rd[td].g, shr: rd[td].g.shr + 8 } } });
+  ok(calm === 0, 'a usual night: 0 on waking');
+  ok(drank > 5 && hot > 3 && drank > hot, `after alcohol ${drank}, sleeping HR +8 bpm ${hot} on waking`);
+  const W = { [td]: { rhr: 50, alc: false } }; for (let i = 1; i <= 14; i++) W[new Date(Date.parse(td) - i * 864e5).toISOString().slice(0, 10)] = { rhr: 42 };
+  ok(Math.abs(G.nightLoad(W, td) - G.P.nDev * 8) < 1e-9 && G.nightLoad({ [td]: { rhr: 50 } }, td) === 0, 'night load: bpm above the 14-night median, none without 7 nights');
+}
 const before = Object.keys(days).filter(d => d < from);
 ok(before.every(d => !f[d]), 'days before the switch are never filled');
 
