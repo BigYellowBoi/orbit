@@ -93,10 +93,19 @@ const GARMIN_M = (() => {
     let T = 0; for (const b in h) { const p = (+b + HB / 2 - rhr) / (P.hrMax - rhr); if (p > P.p0 && h[b] > 0) T += h[b] * 2 * Math.exp(P.beta * p); }
     return T;
   }
-  function dayStrain(g, rhr, sess) {
+  /* f = share of the waking day so far (1 for a finished day). B is the load of a whole ordinary day, so it builds from wake to
+     midnight; at f 1 this is the fitted model exactly. v1.126: B used to count in full from midnight, so Strain read 6.9 on waking. */
+  function dayStrain(g, rhr, sess, f = 1) {
     if (!g.hh && !(g.acts || []).length) return null;
     let T = 0; for (const a of g.acts || []) T += Math.exp(actStrain(a, sess) * P.aD / 21) - P.aC;
-    return Math.min(21, Math.max(0, 21 * Math.log(T + P.dK * bgT(g, rhr) + P.dB) / P.dD));
+    return Math.min(21, Math.max(0, 21 * Math.log(Math.max(1, T + P.dK * bgT(g, rhr) + P.dB * f)) / P.dD));
+  }
+  function dayShare(g, nowMin) { // wake (g.off) → 0, midnight → 1; before wake, or no sleep yet, the share of the day since midnight
+    if (nowMin == null) return 1;
+    nowMin = Math.floor(nowMin / 30) * 30; // half-hour steps, so devices a minute apart don't keep re-syncing today's Strain
+    const o = typeof g.off === 'string' && /^\d\d:\d\d$/.test(g.off) ? +g.off.slice(0, 2) * 60 + +g.off.slice(3) : null;
+    if (o == null || o >= 1440) return Math.min(1, Math.max(0, nowMin / 1440));
+    return Math.min(1, Math.max(0, (nowMin - o) / (1440 - o)));
   }
   function cons(days, d) { // sleep consistency (engine.js sleepCons): last night vs each of the 3 before, noon-to-noon minutes in the same state
     const N = [];
@@ -116,7 +125,7 @@ const GARMIN_M = (() => {
   /* Fills WHOOP's day fields from `g` on days from P.from that WHOOP didn't score. Works on a copy and returns
      {date: {fields…, src: 'g', gk: [filled keys]}} for days whose filled values differ from what `days` holds; earlier
      fills (gk) are stripped first, so a fill is always recomputed from the current data. sessOf(date) → Orbit session id. */
-  function gfill(days, sessOf = () => null, to = null, from = P.from) {
+  function gfill(days, sessOf = () => null, to = null, from = P.from, nowMin = null) { // nowMin: local minutes since midnight now, for `to` (today) only
     const ds = Object.keys(days).filter(d => d >= from && days[d]?.g && (!to || d <= to)).sort(); if (!ds.length) return {};
     const work = {}; // stripped copies, chained in date order so baselines, debt and consistency see earlier fills
     const strip = x => { if (!x?.gk) return { ...x }; const y = { ...x }; for (const k of x.gk) delete y[k]; delete y.gk; delete y.src; return y; };
@@ -152,7 +161,7 @@ const GARMIN_M = (() => {
         if (a.zs && a.min) o.z = a.zs.map(s => Math.round(s / 60 / a.min * 1000) / 10);
         for (const k in o) if (o[k] == null) delete o[k]; return o;
       }));
-      if (!has('str') && rhr != null) { const s = dayStrain(g, rhr, sess); set('str', s == null ? null : Math.round(s * 10) / 10); }
+      if (!has('str') && rhr != null) { const s = dayStrain(g, rhr, sess, d === to ? dayShare(g, nowMin) : 1); set('str', s == null ? null : Math.round(s * 10) / 10); }
       set('stp', g.stp); set('kb', g.kb);
       Object.assign(x, f);
       const gk = Object.keys(f).filter(k => FILL.includes(k)).sort(), next = gk.length ? { ...f, src: 'g', gk } : null;
@@ -185,5 +194,5 @@ const GARMIN_M = (() => {
     }
     return { res, from, to: Object.keys(hid).sort().pop(), fill: f, hid };
   }
-  return { gmap, gfill, compare, replay, hist, HB, HLO, P, actStrain, dayStrain };
+  return { gmap, gfill, compare, replay, dayShare, hist, HB, HLO, P, actStrain, dayStrain };
 })();

@@ -32,6 +32,7 @@ ok(g.acts[0].hh && g.acts[0].hh['150'] === 2 && g.vo2 === 45, 'activity HR sampl
 ok(G.gmap({ weight: { _error: 'x' } }) === null && G.gmap(null) === null, 'nothing usable → null');
 
 /* ---------- gfill ---------- */
+const x0g = () => G.gmap(raw('2026-12-20'));
 const from = G.P.from, days = {};
 for (let i = -40; i < 3; i++) { // WHOOP up to the day before `from`, then Garmin only
   const d = new Date(Date.parse(from + 'T00:00:00Z') + i * 864e5).toISOString().slice(0, 10);
@@ -55,6 +56,14 @@ ok(G.gfill(w, () => 'legs')[d0] === undefined || G.gfill(w, () => 'legs')[d0].re
 const changed = { ...applied, [d0]: { ...applied[d0], g: { ...applied[d0].g, hrv: 80 } } };
 const r2 = G.gfill(changed, () => 'legs');
 ok(r2[d0] && r2[d0].hrv === Math.round(80 * P.hrvK * 10) / 10 && r2[d0].rec < x.rec, 'new Garmin data recomputes the fill');
+{ // v1.126: today's baseline load builds from wake (g.off 06:00 here), not in full from midnight
+  const gq = { ...x0g(), acts: [], hh: { 60: 100 } }, sh = n => G.dayShare(gq, n);
+  ok(sh(5 * 60) === 0 && sh(6 * 60 + 20) === 0 && sh(15 * 60) === 0.5 && sh(1439) === (1410 - 360) / 1080 && sh(null) === 1, 'day share: 0 before and at wake, 0.5 mid way, half-hour steps, 1 for a finished day');
+  ok(G.dayStrain(gq, 41, null, 0) === 0, 'no load at wake reads 0 strain (was 6.9)');
+  ok(Math.abs(G.dayStrain(gq, 41, null, 1) - 21 * Math.log(G.P.dB) / G.P.dD) < 1e-9, 'a finished day is the fitted model exactly');
+  const td = Object.keys(days).sort().pop(), rd = { ...days, [td]: { g: { ...days[td].g, acts: [], hh: { 60: 100, 90: 6 } } } }, early = G.gfill(rd, () => 'legs', td, undefined, 6 * 60 + 5)[td], late = G.gfill(rd, () => 'legs', td, undefined, 23 * 60 + 59)[td], none = G.gfill(rd, () => 'legs', td)[td];
+  ok(early.str < late.str && late.str <= none.str + 1e-9, `today's strain grows through the day (${early.str} at 6:05, ${late.str} at 23:59)`);
+}
 const before = Object.keys(days).filter(d => d < from);
 ok(before.every(d => !f[d]), 'days before the switch are never filled');
 

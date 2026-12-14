@@ -447,7 +447,7 @@ function sweepCardio() { // WHOOP's cardio often lands after a session is done (
    whenever data changes, and synced like any edit, so other devices and the widget see the same numbers. */
 function sweepGarmin() {
   if (typeof GARMIN_M === 'undefined') return 0;
-  const f = GARMIN_M.gfill(STATE.d, d => STATE.w[d]?.s || null, today()); let n = 0;
+  const nw = new Date(), f = GARMIN_M.gfill(STATE.d, d => STATE.w[d]?.s || null, today(), undefined, nw.getHours() * 60 + nw.getMinutes()); let n = 0; // v1.126: today's baseline load builds from wake
   for (const d in f) { const cur = STATE.d[d] || {}, x = { ...cur }; for (const k of cur.gk || []) delete x[k]; delete x.gk; delete x.src; STATE.d[d] = f[d] ? { ...x, ...f[d] } : x; changed('dy', d); n++; }
   return n;
 }
