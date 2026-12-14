@@ -60,6 +60,12 @@ Re.prototype.feed=function(ch){for(const x of ch)this.b.push(x);const out=[];whi
 const reasm={}; Object.keys(CH).forEach(u=>reasm[u]=new Re());
 
 async function send(frame){try{await chars[CMD_TO].writeValueWithResponse(frame.buffer);}catch(e){log('write err: '+e,'err');}}
+let nrOK=true;
+function ack(frame){ // fire-and-forget ack: no per-write round trip -> much faster
+  const c=chars[CMD_TO];
+  if(nrOK && c.writeValueWithoutResponse){ c.writeValueWithoutResponse(frame.buffer).catch(()=>{nrOK=false;send(frame);}); }
+  else send(frame);
+}
 
 function handle(raw){
   const t=raw[8];
@@ -86,7 +92,7 @@ function handle(raw){
       rec.meta.end++;
       const token=Array.from(raw.subarray(21,29));
       curTrim=u32(raw,21);
-      if(draining){ send(cmd(C.HIST_RESULT, token, seq++)); }
+      if(draining){ ack(cmd(C.HIST_RESULT, token, seq++)); }
       if(draining && write_page && curTrim>=write_page-1) finishDrain('caught up to write pointer');
     } else if(mt===3){ rec.meta.complete++; if(draining) finishDrain('HISTORY_COMPLETE'); }
   }
