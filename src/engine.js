@@ -366,6 +366,20 @@ function growStrength(exId, before, ctx) {
   const top = Math.max(cur.v, lastV);
   return { e: Math.min(Math.max(plan, cur.v * (1 + rate)), top * 1.05), cur };
 }
+/* v1.130: switching to Maintenance and back to Overload on the same day keeps the Overload start date (growFrom), so a quick
+   toggle can't throw away the plan's growth since then (on 15 Dec one moved it from 2 Dec to that day and ~15 Aims dropped a
+   rep or two). A day or more on Maintenance is a real break and starts Overload afresh. Tapping the rate already chosen does
+   nothing; a different rate starts from today, as before. */
+function setGoal(v, now = today()) {
+  const s = S(); if ((v !== 'grow' && v !== 'hold') || (s.goal === 'grow') === (v === 'grow')) return false;
+  if (v === 'hold') s.holdAt = now;
+  else { if (!s.growFrom || s.holdAt !== now) s.growFrom = now; delete s.holdAt; }
+  s.goal = v; return true;
+}
+function setRate(r, now = today()) {
+  const s = S(); if (!(r > 0) || r === (s.progRate ?? 0.005)) return false;
+  s.progRate = r; if (s.goal === 'grow') s.growFrom = now; return true;
+}
 const topDone = (exId, top, w) => !!top && Math.abs((top.w || 0) - w) < 1e-9 && top.r >= exDef(exId).hi; // the top of the range done at this load
 function suggest(exId, before, ctx) { // the Aim shown on Today and in the log: { w, r, rir } or null; ctx: where the lift sits (default its usual slot)
   if (S().suggest === false) return null;

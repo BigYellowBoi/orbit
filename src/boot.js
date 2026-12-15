@@ -507,9 +507,9 @@ const ACT = {
     ui.logEdit = null; ui.exNote = null; ui.exHist = null; ui.exMore = null; ui.pick = null; toast('Saved'); render(true);
   },
   logkeep: () => { flushField(); RT.stop(); const w = logW(); if (w) saveW(w.date); ui.editToday = !!w && !w.fin; toast(w && !w.fin ? 'Saved, still in progress' : 'Saved'); render(true); }, // v1.67: not every set is filled yet
-  goal: el => { if (el.dataset.v === 'grow' && S().goal !== 'grow') S().growFrom = today(); S().goal = el.dataset.v; saveSettings(); render(true); },
-  goalflip: () => { S().goal = S().goal === 'grow' ? 'hold' : 'grow'; if (S().goal === 'grow') S().growFrom = today(); saveSettings(); toast(S().goal === 'grow' ? `Aim set to overload, +${fmt((S().progRate ?? 0.005) * 100, 2)}% a week` : 'Aim set to maintenance'); render(true); },
-  prograte: el => { S().progRate = +el.dataset.v; if (S().goal === 'grow') S().growFrom = today(); saveSettings(); render(true); },
+  goal: el => { if (setGoal(el.dataset.v)) saveSettings(); render(true); }, // v1.130: a same-day toggle keeps the Overload start
+  goalflip: () => { setGoal(S().goal === 'grow' ? 'hold' : 'grow'); saveSettings(); toast(S().goal === 'grow' ? `Aim set to overload, +${fmt((S().progRate ?? 0.005) * 100, 2)}% a week` : 'Aim set to maintenance'); render(true); },
+  prograte: el => { if (setRate(+el.dataset.v)) saveSettings(); render(true); }, // v1.130: the rate already chosen does nothing
   update: () => { location.replace(location.pathname + '?v=' + encodeURIComponent(ui.update || Date.now())); },
   restskip: () => RT.stop(),
   updlater: () => { ui.updLater = ui.update; renderUpdate(); },

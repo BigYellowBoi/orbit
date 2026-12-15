@@ -1045,7 +1045,7 @@ function emptyData() { return { settings: defaultSettings(), w: {}, d: {}, v: 0 
 /* ============================================================
    STATE
    ============================================================ */
-const APP_VERSION = '1.129'; // from VERSION, filled in by tools/build.sh
+const APP_VERSION = '1.130'; // from VERSION, filled in by tools/build.sh
 const verNum = v => String(v).split('.').map(Number); // compare 1.10 > 1.9 properly
 const newerVer = (a, b) => { const x = verNum(a), y = verNum(b); for (let i = 0; i < Math.max(x.length, y.length); i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
 const STATE = emptyData();
@@ -1632,6 +1632,20 @@ function growStrength(exId, before, ctx) {
     plan = Math.max(plan, v * (1 + rate) ** (diffDays(x.date, before) / 7)); lastV = v; }
   const top = Math.max(cur.v, lastV);
   return { e: Math.min(Math.max(plan, cur.v * (1 + rate)), top * 1.05), cur };
+}
+/* v1.130: switching to Maintenance and back to Overload on the same day keeps the Overload start date (growFrom), so a quick
+   toggle can't throw away the plan's growth since then (on 15 Dec one moved it from 2 Dec to that day and ~15 Aims dropped a
+   rep or two). A day or more on Maintenance is a real break and starts Overload afresh. Tapping the rate already chosen does
+   nothing; a different rate starts from today, as before. */
+function setGoal(v, now = today()) {
+  const s = S(); if ((v !== 'grow' && v !== 'hold') || (s.goal === 'grow') === (v === 'grow')) return false;
+  if (v === 'hold') s.holdAt = now;
+  else { if (!s.growFrom || s.holdAt !== now) s.growFrom = now; delete s.holdAt; }
+  s.goal = v; return true;
+}
+function setRate(r, now = today()) {
+  const s = S(); if (!(r > 0) || r === (s.progRate ?? 0.005)) return false;
+  s.progRate = r; if (s.goal === 'grow') s.growFrom = now; return true;
 }
 const topDone = (exId, top, w) => !!top && Math.abs((top.w || 0) - w) < 1e-9 && top.r >= exDef(exId).hi; // the top of the range done at this load
 function suggest(exId, before, ctx) { // the Aim shown on Today and in the log: { w, r, rir } or null; ctx: where the lift sits (default its usual slot)
@@ -5064,9 +5078,9 @@ const ACT = {
     ui.logEdit = null; ui.exNote = null; ui.exHist = null; ui.exMore = null; ui.pick = null; toast('Saved'); render(true);
   },
   logkeep: () => { flushField(); RT.stop(); const w = logW(); if (w) saveW(w.date); ui.editToday = !!w && !w.fin; toast(w && !w.fin ? 'Saved, still in progress' : 'Saved'); render(true); }, // v1.67: not every set is filled yet
-  goal: el => { if (el.dataset.v === 'grow' && S().goal !== 'grow') S().growFrom = today(); S().goal = el.dataset.v; saveSettings(); render(true); },
-  goalflip: () => { S().goal = S().goal === 'grow' ? 'hold' : 'grow'; if (S().goal === 'grow') S().growFrom = today(); saveSettings(); toast(S().goal === 'grow' ? `Aim set to overload, +${fmt((S().progRate ?? 0.005) * 100, 2)}% a week` : 'Aim set to maintenance'); render(true); },
-  prograte: el => { S().progRate = +el.dataset.v; if (S().goal === 'grow') S().growFrom = today(); saveSettings(); render(true); },
+  goal: el => { if (setGoal(el.dataset.v)) saveSettings(); render(true); }, // v1.130: a same-day toggle keeps the Overload start
+  goalflip: () => { setGoal(S().goal === 'grow' ? 'hold' : 'grow'); saveSettings(); toast(S().goal === 'grow' ? `Aim set to overload, +${fmt((S().progRate ?? 0.005) * 100, 2)}% a week` : 'Aim set to maintenance'); render(true); },
+  prograte: el => { if (setRate(+el.dataset.v)) saveSettings(); render(true); }, // v1.130: the rate already chosen does nothing
   update: () => { location.replace(location.pathname + '?v=' + encodeURIComponent(ui.update || Date.now())); },
   restskip: () => RT.stop(),
   updlater: () => { ui.updLater = ui.update; renderUpdate(); },
