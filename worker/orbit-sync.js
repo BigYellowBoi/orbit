@@ -58,8 +58,10 @@ export default {
       return text('Not found', 404);
     } catch (e) { return text('Error: ' + (e.message || e), 500); }
   },
-  async scheduled(ev, env, ctx) { // the every-5-minutes trigger is WHOOP; any other trigger is Garmin (its own run, so each gets the full 50-request allowance)
-    if (ev.cron && ev.cron.trim() !== '*/5 * * * *') { ctx.waitUntil(garminRun(env, { at: ev.scheduledTime })); return; }
+  async scheduled(ev, env, ctx) { // */5 is WHOOP, * * * * * Garmin's new-activity check, any other trigger a full Garmin run (each its own run, with the full 50-request allowance)
+    const cron = (ev.cron || '').trim();
+    if (cron === '* * * * *') { ctx.waitUntil(garminQuick(env, { at: ev.scheduledTime })); return; }
+    if (cron && cron !== '*/5 * * * *') { ctx.waitUntil(garminRun(env, { at: ev.scheduledTime })); return; }
     if (whoopEnded(env)) { ctx.waitUntil(Promise.resolve({ ok: true, msg: 'WHOOP ended' })); return; } // v1.125: no WHOOP calls, GitHub or KV writes after the membership; the */5 trigger can be deleted
     ctx.waitUntil(run(env, { at: ev.scheduledTime })); // stamped with the scheduled minute, not the start time, so times stay round
   },
@@ -408,17 +410,18 @@ async function writeRaw(env, b, d, content) { // read for the sha, skip if ident
   }
   throw new Error('GitHub kept changing under us; will retry next run');
 }
-async function garminRun(env, { force, at } = {}) {
+async function garminRun(env, { force, at, qa } = {}) {
   if (!env.GARMIN_PERSONAL_API_KEY) return { ok: false, msg: 'GARMIN_PERSONAL_API_KEY not set' };
   const gs = await getJ(env, 'garmin') || {}, b = budget(), now = at || Date.now(), out = { ok: true, wrote: [] }, sig0 = sig(gs);
   gs.h = gs.h || {};
   const t = todayLocal(env), l = local(new Date(now).toISOString(), null, env), deep = force || (l.h % 3 === 0 && +l.hm.slice(3) < 10);
   const days = [t, addDays(t, -1)], gq = {}; if (deep) days.push(addDays(t, -2));
   try {
-    const tok = await garminToken(env, b, gs);
+    const tok = await garminToken(env, b, gs), seen = [];
     for (const d of days) {
       if (b.left() < 16) break; // a day needs ~10 Garmin calls plus 2 GitHub ones, and its month in orbit/dy 2 more; the rest waits for the next run
       const day = await garminDay(b, tok, d);
+      if (Array.isArray(day.activities) && d >= addDays(t, -1)) { seen.push(...actIds(day.activities)); seen.n = (seen.n || 0) + 1; }
       if (Object.values(day).some(v => v && v._error && /^401 /.test(v._error))) { gs.tok = null; throw new Error('Garmin token rejected; a new one is fetched next run'); }
       const errs = Object.entries(day).filter(([, v]) => v && v._error).map(([k, v]) => k + ': ' + v._error.slice(0, 200));
       if (errs.length) (out.errors = out.errors || {})[d] = errs;
@@ -434,15 +437,41 @@ async function garminRun(env, { force, at } = {}) {
       await writeMonth(env, b, ym, items => { for (const d of ds) { const x = { ...(items[d] || {}) }; if (gq[d].g) x.g = gq[d].g; else delete x.g; if (Object.keys(x).length) items[d] = x; else delete items[d]; } }, `Garmin ${ds.sort().join(', ')}`);
       for (const d of ds) gs.h[d] = gq[d].h;
     }
+    if (!qa && seen.n === 2) gs.qa = [...new Set(seen)].sort(); // v1.128: activities the quick check has seen, so it doesn't start this run again
     for (const d in gs.h) if (d < addDays(t, -7)) delete gs.h[d];
     if (out.blocked) { gs.err = out.error = out.blocked; gs.errAt = Date.now(); out.ok = false; delete out.blocked; } else gs.err = null;
   } catch (e) { gs.err = String(e.message || e); gs.errAt = Date.now(); out.ok = false; out.error = gs.err; }
+  if (qa) gs.qa = qa; // even after a failure, so the minute check can't loop; the */10 run retries
   gs.at = now; if (out.wrote.length) gs.dataAt = Date.now();
   gs.net = b.net.garmin ? { ...b.net.garmin, at: Date.now() } : gs.net;
   out.requests = b.used;
   if (!mustSave(sig0, gs, now, force)) { out.saved = false; return out; } // day hashes are only a shortcut: writeRaw compares with GitHub anyway
   gs.savedAt = now; const day = todayLocal(env); if (!gs.use || gs.use.day !== day) gs.use = { day, kv: 0 }; gs.use.kv++;
   await putJ(env, 'garmin', gs); return out;
+}
+/* v1.128: new activities within a minute. Garmin's Personal API can't push, so a third Cron Trigger (* * * * *) asks for
+   the activity list of yesterday and today (1 Garmin call) and starts a normal run only when an activity id appears that
+   the last run hasn't seen (gs.qa). A quiet check writes nothing (KV only when the token renews), so ~1,440 small calls
+   a day and no GitHub or KV traffic. Minutes the 10-minute full run covers are skipped. The id list is stored after any run it
+   starts, even a failed one, so a Garmin or GitHub problem can't make it rerun every minute: the 10-minute run retries. */
+const actIds = list => (Array.isArray(list) ? list : []).filter(a => a && a.activityId != null).map(a => String(a.activityId));
+async function garminQuick(env, { at } = {}) {
+  if (!env.GARMIN_PERSONAL_API_KEY) return { ok: false, msg: 'GARMIN_PERSONAL_API_KEY not set' };
+  const now = at || Date.now();
+  if (new Date(now).getUTCMinutes() % 10 === 0) return { ok: true, skipped: 'full run this minute' };
+  const gs = await getJ(env, 'garmin') || {}, b = budget(), tok0 = gs.tok && gs.tok.t, t = todayLocal(env);
+  let list;
+  try {
+    const tok = await garminToken(env, b, gs);
+    list = await gget(b, tok, '/activitylist-service/activities/search/activities', { start: 0, limit: 50, startDate: addDays(t, -1), endDate: t });
+  } catch (e) { return { ok: false, error: String(e.message || e) }; }
+  const renewed = (gs.tok && gs.tok.t) !== tok0;
+  if (list && list._error) { if (/^401 /.test(list._error)) { gs.tok = null; await putJ(env, 'garmin', gs); } return { ok: false, error: list._error.slice(0, 200), requests: b.used }; }
+  const ids = actIds(list).sort(), known = new Set(gs.qa || []), fresh = ids.filter(id => !known.has(id));
+  if (!fresh.length) { if (renewed) await putJ(env, 'garmin', gs); return { ok: true, fresh: 0, requests: b.used }; }
+  if (renewed) await putJ(env, 'garmin', gs); // the run below reads the token from KV
+  const r = await garminRun(env, { at: now, qa: ids });
+  return { ...r, fresh: fresh.length, quick: b.used };
 }
 
 /* ---------- WHOOP webhook: verify, then sync straight away (the flag lets the next scheduled run retry if this one fails) ---------- */
