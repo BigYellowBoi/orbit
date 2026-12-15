@@ -129,7 +129,7 @@ function b64enc(str) { const by = new TextEncoder().encode(str); let s = ''; for
 function b64dec(b) { const bin = atob(b.replace(/\s/g, '')); return new TextDecoder().decode(Uint8Array.from(bin, c => c.charCodeAt(0))); }
 
 /* ---------- request budget (Cloudflare free plan: 50 outside requests per run) ---------- */
-function budget() { let used = 0; return { take() { if (++used > BUDGET) throw new Error('request budget used up'); }, left: () => BUDGET - used, get used() { return used; }, net: {}, kv: 0, ghRate: null }; }
+function budget(max = BUDGET) { let used = 0; return { take() { if (++used > max) throw new Error('request budget used up'); }, left: () => max - used, get used() { return used; }, net: {}, kv: 0, ghRate: null }; }
 /* Traffic meter for the Data screen: per service, requests, total time (to the end of the body) and bytes each way.
    Neither a Worker nor a browser can time the upload on its own, so speed is only worked out for downloads. */
 async function mfetch(b, svc, url, opts = {}) {
@@ -357,14 +357,23 @@ async function run(env, { force, hook, at, kind } = {}) {
    (hash kept in KV), so a quiet run costs Garmin calls only.
    Settings: secret GARMIN_PERSONAL_API_KEY; a second Cron Trigger, every 10 minutes. */
 const GARMIN = 'https://personal.connectapi.garmin.com';
+const TOK_DAY = 4; // new Garmin tokens a day at most (v1.129)
 const GARMIN_TOKEN_PATH = '/personalapitoken-service/personal-api/personal-api-key/token';
 async function garminToken(env, b, gs) {
   const now = Date.now() / 1000;
   if (gs.tok && gs.tok.exp - now > 3600) return gs.tok.t; // reuse until an hour before expiry, as the official client does
-  b.take();
+  /* v1.129: the token endpoint has its own limit (100, window not published) and Garmin has blocked keys that went far past it
+     with no way back, so new tokens are rationed: at most TOK_DAY a day (one is normal: tokens last 24 h) and none for an hour
+     after a refusal. While the old token still works it is used instead. */
+  const old = gs.tok && gs.tok.exp - now > 60 ? gs.tok.t : null, day = todayLocal(env);
+  if (!gs.tn || gs.tn.d !== day) gs.tn = { d: day, n: 0 };
+  if (gs.tokWait && Date.now() < gs.tokWait) { if (old) return old; throw new Error('Garmin refused the key; the next try is after ' + new Date(gs.tokWait).toISOString().slice(11, 16) + ' UTC'); }
+  if (gs.tn.n >= TOK_DAY) { if (old) return old; throw new Error(`Garmin token already asked for ${TOK_DAY} times today; waiting for tomorrow so the key isn't blocked`); }
+  gs.tn.n++; b.take();
   const r = await mfetch(b, 'garmin', GARMIN + GARMIN_TOKEN_PATH, { method: 'POST', headers: { accept: '*/*', authorization: 'ApiKey ' + String(env.GARMIN_PERSONAL_API_KEY).trim() } });
   const t = (await r.text()).trim();
-  if (!r.ok) throw new Error('Garmin key refused (' + r.status + '). Check GARMIN_PERSONAL_API_KEY.');
+  if (!r.ok) { gs.tokWait = Date.now() + 3600e3; if (old) return old; throw new Error('Garmin key refused (' + r.status + '). Check GARMIN_PERSONAL_API_KEY.'); }
+  gs.tokWait = null;
   let exp; try { const p = t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'); exp = +JSON.parse(atob(p + '='.repeat((4 - p.length % 4) % 4))).exp; } catch (e) { }
   if (!Number.isFinite(exp)) throw new Error('Garmin token had no expiry');
   gs.tok = { t, exp }; return t;
@@ -410,9 +419,9 @@ async function writeRaw(env, b, d, content) { // read for the sha, skip if ident
   }
   throw new Error('GitHub kept changing under us; will retry next run');
 }
-async function garminRun(env, { force, at, qa } = {}) {
+async function garminRun(env, { force, at, qa, max, gs: gsIn, sig0: s0 } = {}) {
   if (!env.GARMIN_PERSONAL_API_KEY) return { ok: false, msg: 'GARMIN_PERSONAL_API_KEY not set' };
-  const gs = await getJ(env, 'garmin') || {}, b = budget(), now = at || Date.now(), out = { ok: true, wrote: [] }, sig0 = sig(gs);
+  const gs = gsIn || await getJ(env, 'garmin') || {}, b = budget(max), now = at || Date.now(), out = { ok: true, wrote: [] }, sig0 = s0 ?? sig(gs);
   gs.h = gs.h || {};
   const t = todayLocal(env), l = local(new Date(now).toISOString(), null, env), deep = force || (l.h % 3 === 0 && +l.hm.slice(3) < 10);
   const days = [t, addDays(t, -1)], gq = {}; if (deep) days.push(addDays(t, -2));
@@ -459,18 +468,24 @@ async function garminQuick(env, { at } = {}) {
   if (!env.GARMIN_PERSONAL_API_KEY) return { ok: false, msg: 'GARMIN_PERSONAL_API_KEY not set' };
   const now = at || Date.now();
   if (new Date(now).getUTCMinutes() % 10 === 0) return { ok: true, skipped: 'full run this minute' };
-  const gs = await getJ(env, 'garmin') || {}, b = budget(), tok0 = gs.tok && gs.tok.t, t = todayLocal(env);
+  const gs = await getJ(env, 'garmin') || {}, b = budget(), t = todayLocal(env), sig0 = sig(gs);
+  if (gs.qWait && now < gs.qWait) return { ok: true, skipped: 'Garmin pushed back; waiting' }; // v1.129
+  const keep = () => JSON.stringify([gs.tok, gs.tn, gs.tokWait, gs.qWait]), k0 = keep(); // what must be saved if it changes (token, token count, waits)
+  const save = async () => { if (keep() !== k0) { await putJ(env, 'garmin', gs); return true; } return false; };
   let list;
   try {
     const tok = await garminToken(env, b, gs);
     list = await gget(b, tok, '/activitylist-service/activities/search/activities', { start: 0, limit: 50, startDate: addDays(t, -1), endDate: t });
-  } catch (e) { return { ok: false, error: String(e.message || e) }; }
-  const renewed = (gs.tok && gs.tok.t) !== tok0;
-  if (list && list._error) { if (/^401 /.test(list._error)) { gs.tok = null; await putJ(env, 'garmin', gs); } return { ok: false, error: list._error.slice(0, 200), requests: b.used }; }
+  } catch (e) { await save(); return { ok: false, error: String(e.message || e) }; }
+  if (list && list._error) { // 401: a new token next time; 403/429 or a server error: no more checks for 30 min (the 10-minute run carries on)
+    if (/^401 /.test(list._error)) gs.tok = null; else gs.qWait = now + 30 * 60e3;
+    await save(); return { ok: false, error: list._error.slice(0, 200), requests: b.used };
+  }
   const ids = actIds(list).sort(), known = new Set(gs.qa || []), fresh = ids.filter(id => !known.has(id));
-  if (!fresh.length) { if (renewed) await putJ(env, 'garmin', gs); return { ok: true, fresh: 0, requests: b.used }; }
-  if (renewed) await putJ(env, 'garmin', gs); // the run below reads the token from KV
-  const r = await garminRun(env, { at: now, qa: ids });
+  if (!fresh.length) { await save(); return { ok: true, fresh: 0, requests: b.used }; }
+  // the run carries on with this copy (KV allows one write a second per key, so no save here); one invocation may make
+  // 50 outside calls with KV counted: this check's calls, its KV read, the run's KV write and spares come off the run's 45
+  const r = await garminRun(env, { at: now, qa: ids, max: BUDGET - b.used - 3, gs, sig0 });
   return { ...r, fresh: fresh.length, quick: b.used };
 }
 

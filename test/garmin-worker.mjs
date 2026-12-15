@@ -103,19 +103,33 @@ console.log('one-minute activity check (v1.128)');
   ok(res.skipped && garminCalls === c2, 'minutes the */10 run covers are skipped');
   acts = [...acts, { activityId: 9, activityName: 'Walk' }]; block = true; res = await q(4); block = false;
   ok(!res.ok && /403/.test(res.error), 'list refused: reported, no run started');
-  blockDay = true; res = await q(5);
+  { const c = garminCalls; res = await q(5); ok(res.skipped && garminCalls === c, 'after a refusal the minute check waits 30 min (v1.129)'); }
+  blockDay = true; res = await q(35);
   ok(res.fresh === 1 && !res.ok, 'new activity but the day pull fails: reported');
-  const c4 = garminCalls; res = await q(6); blockDay = false;
+  const c4 = garminCalls; res = await q(36); blockDay = false;
   ok(garminCalls - c4 === 1 && res.fresh === 0, 'a failed run is not retried every minute (the 10-minute run retries)');
   ran = []; await W.scheduled({ cron: '*/10 * * * *', scheduledTime: at(20) }, env, ctx); await Promise.all(ran);
   ok(JSON.parse(repo[`orbit/garmin/raw/${today}.json`].c).activities.some(a => a.activityId === 9), 'the 10-minute run picks it up');
   acts = acts.slice(0, 1); }
 
+console.log('token rationing (v1.129)');
+{ const g = JSON.parse(kv.get('garmin')), keep = JSON.stringify(g), t0 = tokCalls; let refuse = true;
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (u, o) => String(u).includes('/personal-api-key/token') && refuse ? (tokCalls++, new Response('no', { status: 403 })) : realFetch(u, o);
+  g.tok = null; kv.set('garmin', JSON.stringify(g));
+  for (let m = 1; m <= 9; m++) { ran = []; await W.scheduled({ cron: '* * * * *', scheduledTime: Date.parse(today + 'T04:00:00Z') + m * 60e3 }, env, ctx); await Promise.all(ran); }
+  for (let i = 0; i < 3; i++) await W.fetch(new Request('https://w/garmin?key=k3y'), env, { waitUntil() { } });
+  ok(tokCalls - t0 === 1, 'a refused key is asked once, then left for an hour (' + (tokCalls - t0) + ' token calls)');
+  const g2 = JSON.parse(kv.get('garmin')); g2.tokWait = 0; g2.tn = { d: g2.tn.d, n: 4 }; kv.set('garmin', JSON.stringify(g2));
+  ran = []; await W.scheduled({ cron: '* * * * *', scheduledTime: Date.parse(today + 'T05:01:00Z') }, env, ctx); const rq = (await Promise.all(ran))[0];
+  ok(tokCalls - t0 === 1 && /4 times today/.test(rq.error), 'no more than 4 tokens a day');
+  refuse = false; globalThis.fetch = realFetch; kv.set('garmin', keep); }
+
 console.log('token rejected');
-badTok = true; r = await (await W.fetch(new Request('https://w/garmin?key=k3y'), env, { waitUntil() { } })).json();
+const tk0 = tokCalls; badTok = true; r = await (await W.fetch(new Request('https://w/garmin?key=k3y'), env, { waitUntil() { } })).json();
 ok(!r.ok && /token rejected/.test(r.error), 'reported');
 badTok = false; r = await (await W.fetch(new Request('https://w/garmin?key=k3y'), env, { waitUntil() { } })).json();
-ok(r.ok && tokCalls === 2, 'fresh token next run');
+ok(r.ok && tokCalls === tk0 + 1, 'fresh token next run');
 
 console.log('all calls refused');
 block = true; r = await (await W.fetch(new Request('https://w/garmin?key=k3y'), env, { waitUntil() { } })).json();
