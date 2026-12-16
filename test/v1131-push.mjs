@@ -60,7 +60,7 @@ ok((await call('/push/subscribe?key=k3y', { device: 'd1', sub: { endpoint: 'http
 ok((await call('/push/subscribe?key=k3y', { device: 'd1', name: 'iPhone', sub })).j.ok, 'subscribed');
 const t = await call('/push/test?key=k3y', { device: 'd1' }); ok(t.j.ok && sent.length === 1, 'test push sent');
 const h0 = sent[0].headers; ok(h0['content-encoding'] === 'aes128gcm' && h0.ttl, 'aes128gcm, with a TTL');
-ok(decrypt(sent[0].body).body === 'Notifications are working on this phone.', 'payload decrypts with the phone’s keys');
+ok(decrypt(sent[0].body).body === 'Recovery and workouts will arrive like this.', 'payload decrypts with the phone’s keys');
 { const [, tk, kk] = /^vapid t=([^,]+), k=(.+)$/.exec(h0.authorization), [hd, bd, sg] = tk.split('.');
   const pub = crypto.createPublicKey({ key: { kty: 'EC', crv: 'P-256', x: Buffer.from(kk, 'base64url').subarray(1, 33).toString('base64url'), y: Buffer.from(kk, 'base64url').subarray(33).toString('base64url') }, format: 'jwk' });
   ok(crypto.verify('sha256', Buffer.from(hd + '.' + bd), { key: pub, dsaEncoding: 'ieee-p1363' }, Buffer.from(sg, 'base64url')), 'VAPID JWT signature verifies');

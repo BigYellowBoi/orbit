@@ -680,7 +680,7 @@ async function pushRoute(env, req, url, authed) {
   if (p === '/push/unsubscribe') { doc.subs = (doc.subs || []).filter(x => x.id !== dev); await putJ(env, 'push', doc); return cj({ ok: true }); }
   if (p === '/push/test') {
     const s = (doc.subs || []).find(x => x.id === dev); if (!s) return cj({ error: 'This phone isn’t subscribed.' }, 404);
-    const r = await pushAll(env, budget(5), { ...doc, subs: [s] }, [{ title: 'Orbit', body: 'Notifications are working on this phone.', tag: 'test', url: './' }]);
+    const r = await pushAll(env, budget(5), { ...doc, subs: [s] }, [{ title: 'Test notification', body: 'Recovery and workouts will arrive like this.', tag: 'test', url: './' }]);
     return r.sent ? cj({ ok: true }) : cj({ error: r.errs[0] || 'The push service refused it.' }, 502);
   }
   return cj({ error: 'Not found' }, 404);
