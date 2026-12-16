@@ -56,7 +56,7 @@ function frOrbit(o) { // a friend on Orbit: names from his own exercise list, du
     const acts = (days[d]?.acts || []).filter(a => LIFT_RE.test(a.n || '')), wm = acts.length ? sum(acts.map(a => a.min || 0)) : null;
     const t0 = /^\d{1,2}:\d{2}/.test(acts[0]?.t || '') ? new Date(`${d}T${acts[0].t.slice(0, 5).padStart(5, '0')}:00`).getTime() : null;
     if (!ex.length && !w.cardio?.done) continue;
-    out.push({ d, n: ses[w.s]?.name || w.sName || tidy(w.s), lift: ex.length > 0, s: t0, e: null, dur: wm ? wm * 60 : w.durMin ? w.durMin * 60 : null, open: false, sets: sum(ex.map(x => x[1].length)), ex, c: w.cardio?.done ? `${w.cardio.name || 'Cardio'} · ${fmt(w.cardio.min || 0, 0)} min` : '', rpe: null });
+    out.push({ d, n: ses[w.s]?.name || w.sName || tidy(w.s), lift: ex.length > 0, s: t0, e: null, dur: wm ? wm * 60 : w.durMin ? w.durMin * 60 : tmSec(w), open: false, sets: sum(ex.map(x => x[1].length)), ex, c: w.cardio?.done ? `${w.cardio.name || 'Cardio'} · ${fmt(w.cardio.min || 0, 0)} min` : '', rpe: null });
   }
   return { name: '', sessions: out };
 }

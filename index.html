@@ -389,6 +389,7 @@ textarea.in { text-align: left; font-size: 15px; min-height: 76px; padding: 10px
 .sess-top .t { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .sess-top .t b { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sess-top .t small { font-size: 12px; color: var(--ink-3); }
+.sess-top .tmr { font-family: var(--f-num); font-variant-numeric: tabular-nums; min-width: 4.2em; justify-content: center; } .sess-top .tmr.paused { opacity: .55; } .sess-top .tmr.paused::before { border-radius: 1px; }
 .ex { gap: 10px; }
 .ex-h { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
 .ex-h h3 { font-size: 17px; min-width: 0; }
@@ -1045,7 +1046,7 @@ function emptyData() { return { settings: defaultSettings(), w: {}, d: {}, v: 0 
 /* ============================================================
    STATE
    ============================================================ */
-const APP_VERSION = '1.130'; // from VERSION, filled in by tools/build.sh
+const APP_VERSION = '1.131'; // from VERSION, filled in by tools/build.sh
 const verNum = v => String(v).split('.').map(Number); // compare 1.10 > 1.9 properly
 const newerVer = (a, b) => { const x = verNum(a), y = verNum(b); for (let i = 0; i < Math.max(x.length, y.length); i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
 const STATE = emptyData();
@@ -1776,7 +1777,16 @@ function actSpan(acts) { // v1.46: WHOOP activities as one span: strain (highest
   const st = acts.map(a => m(a.t)).filter(v => v != null), en = acts.filter(a => m(a.t) != null).map(a => m(a.t) + (a.min || 0)), strs = acts.map(a => a.str).filter(v => v != null);
   return { str: strs.length ? Math.max(...strs) : null, from: st.length ? hm(Math.min(...st)) : null, to: en.length ? hm(Math.max(...en)) : null };
 }
-function sessDur(w) { const m = whoopLiftMin(w.date); return m != null ? m * 60 : w.durMin ? w.durMin * 60 : (w.dur || null); } // seconds; WHOOP first, then minutes entered by hand, then old timer logs
+function sessDur(w) { const m = whoopLiftMin(w.date); return m != null ? m * 60 : w.durMin ? w.durMin * 60 : tmSec(w) || (w.dur || null); } // seconds; the watch first, then minutes entered by hand, then the session timer (v1.131), then old timer logs
+/* v1.131 session timer: w.tm = { s: seconds banked, at: ms the running stretch began (null while paused), h: hash of the log when paused }.
+   Starts with the session, pauses on Save, runs again on the next change to an unfinished log of today, stops for good on Done.
+   A stretch left running counts 4 h at most (a Save forgotten overnight). */
+const TM_MAX = 4 * 3600e3;
+const tmSec = w => !w?.tm ? null : Math.round((w.tm.s || 0) + (w.tm.at ? Math.min(TM_MAX, Math.max(0, Date.now() - w.tm.at)) / 1000 : 0));
+const tmHash = w => { const t = JSON.stringify([w.ex, w.note || '']); let h = 0; for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; return h; };
+function tmPause(w) { if (!w?.tm) return; if (w.tm.at) { w.tm.s = tmSec(w); w.tm.at = null; } w.tm.h = tmHash(w); }
+function tmTouch(w) { if (!w?.tm || w.tm.at || w.fin || w.rest || w.date !== today() || w.tm.h === tmHash(w)) return; w.tm.at = Date.now(); delete w.tm.h; }
+const fmtClock = sec => { sec = Math.max(0, Math.floor(sec || 0)); const h = Math.floor(sec / 3600), m = Math.floor(sec / 60) % 60, s = sec % 60; return h ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`; };
 
 /* ============================================================
    VOLUME — direct working sets per muscle group
@@ -2909,7 +2919,7 @@ function frOrbit(o) { // a friend on Orbit: names from his own exercise list, du
     const acts = (days[d]?.acts || []).filter(a => LIFT_RE.test(a.n || '')), wm = acts.length ? sum(acts.map(a => a.min || 0)) : null;
     const t0 = /^\d{1,2}:\d{2}/.test(acts[0]?.t || '') ? new Date(`${d}T${acts[0].t.slice(0, 5).padStart(5, '0')}:00`).getTime() : null;
     if (!ex.length && !w.cardio?.done) continue;
-    out.push({ d, n: ses[w.s]?.name || w.sName || tidy(w.s), lift: ex.length > 0, s: t0, e: null, dur: wm ? wm * 60 : w.durMin ? w.durMin * 60 : null, open: false, sets: sum(ex.map(x => x[1].length)), ex, c: w.cardio?.done ? `${w.cardio.name || 'Cardio'} · ${fmt(w.cardio.min || 0, 0)} min` : '', rpe: null });
+    out.push({ d, n: ses[w.s]?.name || w.sName || tidy(w.s), lift: ex.length > 0, s: t0, e: null, dur: wm ? wm * 60 : w.durMin ? w.durMin * 60 : tmSec(w), open: false, sets: sum(ex.map(x => x[1].length)), ex, c: w.cardio?.done ? `${w.cardio.name || 'Cardio'} · ${fmt(w.cardio.min || 0, 0)} min` : '', rpe: null });
   }
   return { name: '', sessions: out };
 }
@@ -3263,7 +3273,7 @@ function logBody(d) {
   const sd = sessDef(w.s), st = wStats(w), dur = sessDur(w), wl = whoopLiftMin(w.date);
   const empty = emptyW(w);
   h += `<div class="sess-top"><div class="t"><b>${esc(sessName(w))}</b><small>${esc(sessTopTxt(w))}</small></div>
-    ${past && !empty ? saveBtn : dur ? pill('acc', fmtDur(dur)) : ''}</div>`;
+    ${past && !empty ? saveBtn : w.tm && !w.fin ? `<span class="pill acc tmr${w.tm.at ? '' : ' paused'}" id="sesstm"${w.tm.at ? ' data-run="1"' : ''} aria-label="Session time">${fmtClock(tmSec(w))}</span>` : dur ? pill('acc', fmtDur(dur)) : ''}</div>`;
   if (empty) h += `<div class="btnrow" style="justify-content:space-between"><span class="xs muted">Nothing logged yet.</span><button class="link dim" data-act="cancelw">Not training? Cancel session</button></div>`;
   const ln = lastSessionNote(w);
   if (ln) h += `<section class="card flat lastnote"><span class="eyebrow">Last ${esc(sessName(ln))} · ${esc(fmtDate(ln.date))}</span><p class="small">${esc(ln.note.trim())}</p></section>`;
@@ -3825,7 +3835,7 @@ function vData() {
   const im = S().imports || {};
   const last = k => im[k] ? `Last import ${new Date(im[k].at).toLocaleDateString('en-AU', { day: 'numeric', month: 'short' })} · ${im[k].n} days · ${esc(im[k].range)}` : 'Not imported yet';
   let h = `<div class="page-h"><div><div class="eyebrow">Sync, imports, backups</div><h1>Settings</h1></div></div>`;
-  if (window.GH_SYNC) h += GH.card() + Helper.card() + Helper.traffic() + Helper.explain(); else h += `<section class="card"><div class="card-h"><h2>Where your data lives</h2><span id="sync2">${Cloud.ready ? pill('good', 'Synced') : pill('', 'This browser')}</span></div><p class="small dim">${Cloud.ready ? 'Saved to your private storage for this app on claude.ai, so it follows you between phone and desktop. A copy is also kept in this browser.' : 'Saving in this browser only. Cloud sync starts when the app is opened from claude.ai while signed in.'}</p></section>`;
+  if (window.GH_SYNC) h += GH.card() + Helper.card() + Push.card() + Helper.traffic() + Helper.explain(); else h += `<section class="card"><div class="card-h"><h2>Where your data lives</h2><span id="sync2">${Cloud.ready ? pill('good', 'Synced') : pill('', 'This browser')}</span></div><p class="small dim">${Cloud.ready ? 'Saved to your private storage for this app on claude.ai, so it follows you between phone and desktop. A copy is also kept in this browser.' : 'Saving in this browser only. Cloud sync starts when the app is opened from claude.ai while signed in.'}</p></section>`;
   const impBox = src => { const p = ui.imp[src]; if (!p) return '';
     return `<div class="prev" id="imp-${src}"><div class="card-h"><b>Ready to import</b></div><p><b>${esc(p.summary)}</b></p><p class="dim">${esc(previewRange(p.days))}</p><p class="xs muted">From ${esc(p.files.join(', '))}.</p>
       <div class="btnrow"><button class="btn" data-act="doimport" data-v="${src}">Import</button><button class="link dim" data-act="cancelimp" data-v="${src}">Cancel</button></div></div>`; };
@@ -4634,7 +4644,7 @@ async function writeOne(p) {
   catch (e) { Cloud.failed = true; console.warn('save failed', p, e); toast(e?.code === 'quota_exceeded' ? 'Cloud storage is full. Save a backup and delete old data.' : 'Couldn’t save to the cloud. Your data is kept in this browser.', 'bad'); }
   finally { Wq.inflight.delete(p); Cloud.writing--; if (!Wq.pending.has(p)) Wq.until.set(p, Date.now() + 6000); renderSync(); if (Wq.pending.has(p)) flush(); }
 }
-const saveW = date => changed('wk', date);
+const saveW = date => { tmTouch(STATE.w[date]); changed('wk', date); }; // v1.131: an edit after a Save restarts the session timer
 const saveSettings = () => changed('settings', '');
 function saveMonths(kind, months, whole) { for (const m of months) changed(kind, m, whole); }
 
@@ -5038,6 +5048,7 @@ const ACT = {
     if (!sessDef(sid) || isRestSlot(sid)) return;
     const w = newWorkoutAuto(date, sid); w.nw = 1; // marks a fresh start, so an untouched one can be dropped
     if (date < today()) w.fin = true; // logged after the fact: finished, so History shows it (v1.67)
+    else w.tm = { s: 0, at: Date.now() }; // v1.131: the session timer starts with the session
     STATE.w[date] = w; const rp = (S().restPlan || []).filter(d => d !== date && d >= today());
     const sw = S().sessSwap || {}, swGone = Object.keys(sw).filter(d => d <= date || d < today());
     if (S().rotOverride || swGone.length || rp.length !== (S().restPlan || []).length) { S().rotOverride = null; S().restPlan = rp; swGone.forEach(d => delete sw[d]); saveSettings(); } // training on a planned rest day drops the plan; a swap for this day is used up
@@ -5072,12 +5083,12 @@ const ACT = {
   openlog: el => { ui.logDate = el.dataset.d; ui.logEdit = null; go('log'); },
   logedit: () => { ui.logEdit = ui.logDate; render(true); }, // v1.46: past logs open read-only; Edit unlocks, Save locks again
   logsave: () => {
-    flushField(); RT.stop();
+    flushField(); RT.stop(); tmPause(STATE.w[ui.logDate]);
     const d = ui.logDate; if (dropEmpty(d)) { toast('Nothing logged, so the session wasn’t kept'); go('history'); return; }
     if (STATE.w[d] && !STATE.w[d].fin && d < today()) { STATE.w[d].fin = true; saveW(d); } // a past day is finished work (v1.67)
     ui.logEdit = null; ui.exNote = null; ui.exHist = null; ui.exMore = null; ui.pick = null; toast('Saved'); render(true);
   },
-  logkeep: () => { flushField(); RT.stop(); const w = logW(); if (w) saveW(w.date); ui.editToday = !!w && !w.fin; toast(w && !w.fin ? 'Saved, still in progress' : 'Saved'); render(true); }, // v1.67: not every set is filled yet
+  logkeep: () => { flushField(); RT.stop(); const w = logW(); if (w) { tmPause(w); saveW(w.date); } ui.editToday = !!w && !w.fin; toast(w && !w.fin ? 'Saved, still in progress' : 'Saved'); render(true); }, // v1.67: not every set is filled yet
   goal: el => { if (setGoal(el.dataset.v)) saveSettings(); render(true); }, // v1.130: a same-day toggle keeps the Overload start
   goalflip: () => { setGoal(S().goal === 'grow' ? 'hold' : 'grow'); saveSettings(); toast(S().goal === 'grow' ? `Aim set to overload, +${fmt((S().progRate ?? 0.005) * 100, 2)}% a week` : 'Aim set to maintenance'); render(true); },
   prograte: el => { if (setRate(+el.dataset.v)) saveSettings(); render(true); }, // v1.130: the rate already chosen does nothing
@@ -5196,6 +5207,7 @@ const ACT = {
   logdone: () => {
     const a = document.activeElement; if (a && a.blur) a.blur(); // make sure the last edit is saved
     RT.stop(); // v1.121: the session is over
+    tmPause(logW()); // v1.131: the timer stops here; once Done, later edits never restart it
     if (dropEmpty(ui.logDate || today())) { toast('Nothing logged, so the session wasn’t kept'); ui.editToday = false; if (ui.tab === 'today') { resetScroll(); render(true); } else go('history'); return; }
     const w = logW(); if (w && !w.rest) { const st = wStats(w); toast(`${esc(sessName(w))} saved · ${st.sets} set${st.sets === 1 ? '' : 's'}`); }
     if (ui.tab === 'today') { if (w) { w.fin = true; saveW(w.date); } ui.editToday = false; ui.justDone = true; resetScroll(); render(true); } else go('history');
@@ -5524,6 +5536,7 @@ function setInput(el, final, foldDelay) {
   else if (final && row && !s.done) row.classList.remove('pr');
 }
 document.addEventListener('input', ev => { const el = ev.target; if (el.matches && el.matches('.set .in')) setInput(el, false); });
+setInterval(() => { const el = document.getElementById('sesstm'); if (el && el.dataset.run) el.textContent = fmtClock(tmSec(logW())); }, 1000); // v1.131: the running session timer
 /* ---------- swipe a set row left to delete it (v1.64, touch only; iOS style) ----------
    The row slides with the finger once the move is clearly sideways; past halfway it stays open on a Delete button.
    Rows have touch-action: pan-y, so vertical moves still scroll. Any other tap closes an open row. */
@@ -6023,6 +6036,78 @@ setInterval(() => { // Traffic is live while the Data screen is open: phone numb
   const el = $('#traffic'); if (el) keepAnchor(() => morphHTML(el, Helper.traffic())); // numbers change in place; nothing moves
   if (Date.now() - Helper.at > 15e3) Helper.refresh(true);
 }, 2000);
+/* v1.131 PUSH NOTIFICATIONS: Recovery each morning and each new workout or cardio from Garmin, sent by the sync helper
+   (worker/orbit-sync.js, web push with its own VAPID key, as in command-centre). This phone subscribes with the helper's
+   SYNC_KEY, which stays in this device's localStorage (orbit-push) like the GitHub token. iPhone: home-screen app only. */
+const Push = {
+  st: null, busy: false, err: null,
+  cfg() { try { return JSON.parse(localStorage.getItem('orbit-push') || '{}'); } catch (e) { return {}; } },
+  setCfg(c) { try { localStorage.setItem('orbit-push', JSON.stringify(c)); } catch (e) { } },
+  dev() { const c = this.cfg(); if (!c.dev) { c.dev = 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8); this.setCfg(c); } return c.dev; },
+  ok() { return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window; },
+  standalone() { return navigator.standalone === true || matchMedia('(display-mode: standalone)').matches; },
+  async sub() { const r = await navigator.serviceWorker.getRegistration(); return (await r?.pushManager.getSubscription()) || null; },
+  async state() {
+    const ios = /iPhone|iPad/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    if (ios && !this.standalone()) return 'install'; if (!this.ok()) return 'none';
+    if (Notification.permission === 'denied') return 'blocked';
+    return Notification.permission === 'granted' && await this.sub() && this.cfg().on ? 'on' : 'off';
+  },
+  async refresh() { const s = await this.state().catch(() => 'none'); if (s !== this.st) { this.st = s; if (ui.tab === 'data') render(); } },
+  async api(path, body) {
+    const u = Helper.url(), key = this.cfg().key; if (!u) throw new Error('Add the sync helper address first.');
+    const r = await fetch(`${u}${path}?key=${encodeURIComponent(key || '')}`, { method: 'POST', headers: { 'content-type': 'text/plain' }, body: JSON.stringify(body) });
+    const j = await r.json().catch(() => ({})); if (r.status === 404 && !j.error) throw new Error('The helper needs updating: paste the latest orbit-sync.js into Cloudflare.');
+    if (!r.ok) throw new Error(j.error || 'The helper answered with an error (' + r.status + ').'); return j;
+  },
+  async register() { // subscribe with the helper's key (again if the key changed) and hand the subscription to it
+    const reg = await navigator.serviceWorker.ready, u = Helper.url(), r = await fetch(u + '/push/key', { cache: 'no-store' });
+    if (!r.ok) throw new Error('The helper needs updating: paste the latest orbit-sync.js into Cloudflare.');
+    const { key } = await r.json(), raw = Uint8Array.from(atob(key.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - key.length % 4) % 4)), c => c.charCodeAt(0));
+    let sub = await reg.pushManager.getSubscription(); const k = sub?.options?.applicationServerKey;
+    if (sub && !(k && new Uint8Array(k).every((x, i) => x === raw[i]))) { await sub.unsubscribe(); sub = null; }
+    sub = sub || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: raw });
+    const c = this.cfg(); await this.api('/push/subscribe', { device: this.dev(), name: /iPhone/.test(navigator.userAgent) ? 'iPhone' : 'Browser', sub: sub.toJSON(), kinds: { rec: c.rec !== false, act: c.act !== false } });
+    try { await (await caches.open('orbit-push')).put('helper', new Response(u)); } catch (e) { } // for the service worker, if the browser swaps the subscription
+  },
+  async run(f, done) { if (this.busy) return; this.busy = true; this.err = null; render(); try { await f(); if (done) toast(done); } catch (e) { this.err = e.message || String(e); } this.busy = false; this.st = null; await this.refresh(); render(); },
+  card() {
+    if (this.st == null) { this.refresh(); return ''; }
+    const c = this.cfg(), on = this.st === 'on', u = Helper.url();
+    const pillH = on ? pill('good', 'On') : this.st === 'blocked' ? pill('bad', 'Blocked') : pill('', 'Off');
+    let b = '';
+    if (this.st === 'install') b = `<p class="small dim">On iPhone, notifications only work from the home-screen app. Open Orbit from its icon to turn them on.</p>`;
+    else if (this.st === 'none') b = `<p class="small dim">This browser can't show notifications.</p>`;
+    else if (!u) b = `<p class="small dim">Add the sync helper's address above first.</p>`;
+    else if (this.st === 'blocked') b = `<p class="small dim">Notifications are turned off for Orbit in Settings → Notifications. Turn them on there, then come back.</p>`;
+    else if (!on) b = `<p class="small dim">Recovery when your sleep comes in, and each workout or cardio as Garmin syncs it.</p>
+      <label class="fl">Sync key<input class="in left" id="pu_k" type="password" value="${esc(c.key || '')}" placeholder="SYNC_KEY from Cloudflare" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
+      <div class="btnrow"><button class="btn sm" data-act="pushon"${this.busy ? ' disabled' : ''}>${this.busy ? 'Turning on…' : 'Turn on'}</button></div>`;
+    else b = `<ul class="rows"><li><span>Recovery</span><button class="pill ${c.rec !== false ? 'good' : ''}" data-act="pushkind" data-k="rec">${c.rec !== false ? 'On' : 'Off'}</button><span class="sub">Each morning, once Garmin has your sleep</span></li>
+        <li><span>Workouts and cardio</span><button class="pill ${c.act !== false ? 'good' : ''}" data-act="pushkind" data-k="act">${c.act !== false ? 'On' : 'Off'}</button><span class="sub">Weightlifting and cardio, with Strain, as Garmin syncs them</span></li></ul>
+      <div class="btnrow"><button class="link" data-act="pushtest"${this.busy ? ' disabled' : ''}>Send a test</button><button class="link dim" data-act="pushoff" style="margin-left:auto">Turn off</button></div>`;
+    const last = Helper.st?.push?.last;
+    return `<section class="card"><div class="card-h"><h2>Notifications</h2>${pillH}</div>${b}
+      ${on && last ? `<p class="xs muted">Last sent: ${esc((last.what || []).join(', '))} · ${esc(Helper.when(last.at) || '')}</p>` : ''}
+      ${on && Helper.st?.push?.error ? `<p class="small" style="color:var(--warn-ink)">${esc(Helper.st.push.error)}</p>` : ''}
+      ${this.err ? `<p class="small" style="color:var(--bad-ink)">${esc(this.err)}</p>` : ''}</section>`;
+  },
+};
+Object.assign(ACT, {
+  pushon: () => {
+    const k = ($('#pu_k')?.value || '').trim(); if (!k) { toast('Enter the sync key first', 'bad'); return; }
+    Push.setCfg({ ...Push.cfg(), key: k });
+    Push.run(async () => {
+      const p = await Notification.requestPermission(); if (p !== 'granted') throw new Error(p === 'denied' ? 'Notifications are blocked for Orbit in Settings → Notifications.' : 'Permission wasn’t given.');
+      await Push.register(); Push.setCfg({ ...Push.cfg(), on: true });
+    }, 'Notifications on');
+  },
+  pushoff: () => Push.run(async () => { const s = await Push.sub(); Push.setCfg({ ...Push.cfg(), on: false }); try { await Push.api('/push/unsubscribe', { device: Push.dev() }); } finally { await s?.unsubscribe(); } }, 'Notifications off'),
+  pushtest: () => Push.run(() => Push.api('/push/test', { device: Push.dev() }), 'Test sent'),
+  pushkind: el => { const c = Push.cfg(), k = el.dataset.k; c[k] = c[k] === false; Push.setCfg(c); Push.run(() => Push.register()); },
+});
+// keep this phone's subscription registered and on the helper's current key (once a day is plenty)
+setTimeout(() => { const c = Push.cfg(); if (c.on && Push.ok() && Notification.permission === 'granted' && Helper.url() && Date.now() - (c.reg || 0) > 864e5) Push.register().then(() => Push.setCfg({ ...Push.cfg(), reg: Date.now() })).catch(() => { }); }, 5000);
 GH.boot();
 /* Update check: GitHub Pages and iOS can keep serving an older copy for a while. version.json is fetched past every cache;
    if it names a newer build, Today shows an Update ready button that reloads under a fresh URL. */

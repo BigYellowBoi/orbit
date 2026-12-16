@@ -12,6 +12,8 @@
      GET  /sync?key=…       run a sync now
      GET  /backfill?key=…&from=YYYY-MM   redo the history backfill from a month
      POST /health?key=…     Apple Health numbers from the Shortcut or Health Auto Export (see worker/README.md)
+     GET  /push/key          v1.131 web push: the public VAPID key (made on first use, kept in KV push)
+     POST /push/subscribe?key=…, /push/unsubscribe?key=…, /push/test?key=…   this phone's subscription; /push/resubscribe (old endpoint)
      GET  /widget?key=…     today's numbers for the home screen widget (tools/orbit-widget.js in Scriptable): recovery,
                             strain, HRV, calories, the Orbit streak, the rotation mark and Garmin Body Battery; read from orbit-data, cached 2 min
    WHOOP notification (webhook): sync the last 3 days straight away.
@@ -54,6 +56,7 @@ export default {
       }
       if (url.pathname === '/health' && req.method === 'POST') { if (!authed) return text('Forbidden', 403); return health(env, req); }
       if (url.pathname === '/widget' && req.method === 'GET') { if (!authed) return text('Forbidden', 403); return json(await widgetData(env)); }
+      if (url.pathname.startsWith('/push/')) return pushRoute(env, req, url, authed);
       if (url.pathname === '/garmin' && req.method === 'GET') { if (!authed) return text('Forbidden', 403); return json(await garminRun(env, { force: true })); }
       return text('Not found', 404);
     } catch (e) { return text('Error: ' + (e.message || e), 500); }
@@ -424,7 +427,7 @@ async function garminRun(env, { force, at, qa, max, gs: gsIn, sig0: s0 } = {}) {
   const gs = gsIn || await getJ(env, 'garmin') || {}, b = budget(max), now = at || Date.now(), out = { ok: true, wrote: [] }, sig0 = s0 ?? sig(gs);
   gs.h = gs.h || {};
   const t = todayLocal(env), l = local(new Date(now).toISOString(), null, env), deep = force || (l.h % 3 === 0 && +l.hm.slice(3) < 10);
-  const days = [t, addDays(t, -1)], gq = {}; if (deep) days.push(addDays(t, -2));
+  const days = [t, addDays(t, -1)], gq = {}, cap = {}; if (deep) days.push(addDays(t, -2));
   try {
     const tok = await garminToken(env, b, gs), seen = [];
     for (const d of days) {
@@ -443,9 +446,11 @@ async function garminRun(env, { force, at, qa, max, gs: gsIn, sig0: s0 } = {}) {
     for (const ym of [...new Set(Object.keys(gq).map(d => d.slice(0, 7)))].sort()) { // one orbit/dy write per month; a day's hash is kept only once its g is in, so a missed write is redone next run
       if (b.left() < 2) break;
       const ds = Object.keys(gq).filter(d => d.slice(0, 7) === ym);
-      await writeMonth(env, b, ym, items => { for (const d of ds) { const x = { ...(items[d] || {}) }; if (gq[d].g) x.g = gq[d].g; else delete x.g; if (Object.keys(x).length) items[d] = x; else delete items[d]; } }, `Garmin ${ds.sort().join(', ')}`);
+      await writeMonth(env, b, ym, items => { for (const d of ds) { const x = { ...(items[d] || {}) }; if (gq[d].g) x.g = gq[d].g; else delete x.g; if (Object.keys(x).length) items[d] = x; else delete items[d]; } cap[ym] = items; }, `Garmin ${ds.sort().join(', ')}`);
       for (const d of ds) gs.h[d] = gq[d].h;
     }
+    try { await notifyStep(env, b, gs, { t, gq: Object.fromEntries(Object.entries(gq).filter(([d]) => gs.h[d] === gq[d].h)), cap, now }); } // v1.131: push notifications; a problem here never fails the sync
+    catch (e) { gs.pn = { ...(gs.pn || {}), err: String(e.message || e).slice(0, 200), errAt: Date.now() }; }
     if (!qa && seen.n === 2) gs.qa = [...new Set(seen)].sort(); // v1.128: activities the quick check has seen, so it doesn't start this run again
     for (const d in gs.h) if (d < addDays(t, -7)) delete gs.h[d];
     if (out.blocked) { gs.err = out.error = out.blocked; gs.errAt = Date.now(); out.ok = false; delete out.blocked; } else gs.err = null;
@@ -577,6 +582,7 @@ async function statusJson(env) { // no secrets: connection state, times and the 
   o.net = { whoop: st.net?.whoop || null, gh }; // the latest run's totals per service
   o.log = [...(st.log || []), ...(hl.log || [])].sort((a, x) => x.t - a.t).slice(0, 20);
   o.garmin = g ? { checkedAt: g.at || null, dataAt: g.dataAt || null, error: g.err || null, errAt: g.err ? g.errAt || null : null } : null;
+  o.push = g?.pn ? { last: g.pn.last || null, error: g.pn.err || null, errAt: g.pn.err ? g.pn.errAt || null : null } : null; // v1.131
   return new Response(JSON.stringify(o), { headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*', 'cache-control': 'no-store' } });
 }
 async function garminLine(env) { const g = await getJ(env, 'garmin'); return g ? `<li>Garmin: <b>checked ${ago(g.at)}${g.dataAt ? ', new data ' + ago(g.dataAt) : ''}</b>${g.err ? ' · problem: ' + g.err.replace(/</g, '&lt;') : ''}</li>` : ''; }
@@ -586,6 +592,128 @@ async function statusPage(env) {
     ${await garminLine(env)}<li>Apple Health: <b>${healthAt ? 'last received ' + ago(healthAt) : 'nothing received yet'}</b></li>
     <li>History: <b>${!st.bf ? 'not started' : st.bf.done ? 'complete' : 'filling in, next ' + st.bf.next}</b></li>
     ${st.lastError ? `<li>Last problem (${ago(st.errAt)}): <b>${st.lastError.replace(/</g, '&lt;')}</b></li>` : ''}</ul>`));
+}
+
+/* ---------- v1.131 push notifications: Recovery each morning and each new Garmin activity, to Orbit on the phone ----------
+   Web push from this Worker, the way command-centre does it (worker/src/webpush.ts there): VAPID (RFC 8292) and payload
+   encryption (RFC 8291, aes128gcm) on WebCrypto, no library. The key pair is made on first use and kept in KV `push` with
+   the subscriptions (one per device; a 404/410 from the push service removes one). The phone subscribes from Data →
+   Notifications with SYNC_KEY. What has been sent is kept in the Garmin state (gs.pn): the day Recovery went out and the
+   activity ids already announced, so a run only notifies what is new. The first run after setup only records what is
+   there, so nothing old is announced. Cost: KV writes only on subscribe/unsubscribe and when a subscription dies; a run
+   with something new reads the push doc (1 KV read) and 2 to 4 GitHub files for the numbers, and sends 1 request a device. */
+const te8 = new TextEncoder();
+const b64uEnc = b => { const u = b instanceof Uint8Array ? b : new Uint8Array(b); let s = ''; for (const x of u) s += String.fromCharCode(x); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+const b64uDec = s => { const t = s.replace(/-/g, '+').replace(/_/g, '/'); return Uint8Array.from(atob(t + '='.repeat((4 - t.length % 4) % 4)), c => c.charCodeAt(0)); };
+const cat8 = (...p) => { const o = new Uint8Array(p.reduce((n, x) => n + x.length, 0)); let i = 0; for (const x of p) { o.set(x, i); i += x.length; } return o; };
+async function pushDoc(env, make) {
+  let d = await getJ(env, 'push');
+  if (!d?.v && make) {
+    const kp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+    d = { ...(d || {}), v: { publicKey: b64uEnc(await crypto.subtle.exportKey('raw', kp.publicKey)), privateJwk: await crypto.subtle.exportKey('jwk', kp.privateKey) }, subs: d?.subs || [] };
+    await putJ(env, 'push', d);
+  }
+  return d;
+}
+async function vapidAuth(v, endpoint, nowS) {
+  const head = b64uEnc(te8.encode(JSON.stringify({ typ: 'JWT', alg: 'ES256' }))), body = b64uEnc(te8.encode(JSON.stringify({ aud: new URL(endpoint).origin, exp: nowS + 12 * 3600, sub: 'https://bigyellowboi.github.io/orbit/' })));
+  const { key_ops, ...jwk } = v.privateJwk, key = await crypto.subtle.importKey('jwk', jwk, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
+  const sig = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, te8.encode(`${head}.${body}`));
+  return `vapid t=${head}.${body}.${b64uEnc(sig)}, k=${v.publicKey}`;
+}
+async function hkdf8(salt, ikm, info, n) { const k = await crypto.subtle.importKey('raw', ikm, 'HKDF', false, ['deriveBits']); return new Uint8Array(await crypto.subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt, info }, k, n * 8)); }
+async function pushEncrypt(p256dh, auth, plain, salt = crypto.getRandomValues(new Uint8Array(16))) { // body: salt | record size | key length | sender key | ciphertext
+  const ua = b64uDec(p256dh), as = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
+  const asPub = new Uint8Array(await crypto.subtle.exportKey('raw', as.publicKey)), uaKey = await crypto.subtle.importKey('raw', ua, { name: 'ECDH', namedCurve: 'P-256' }, false, []);
+  const shared = new Uint8Array(await crypto.subtle.deriveBits({ name: 'ECDH', public: uaKey }, as.privateKey, 256));
+  const ikm = await hkdf8(b64uDec(auth), shared, cat8(te8.encode('WebPush: info\0'), ua, asPub), 32);
+  const cek = await hkdf8(salt, ikm, te8.encode('Content-Encoding: aes128gcm\0'), 16), nonce = await hkdf8(salt, ikm, te8.encode('Content-Encoding: nonce\0'), 12);
+  const key = await crypto.subtle.importKey('raw', cek, 'AES-GCM', false, ['encrypt']);
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: nonce }, key, cat8(plain, new Uint8Array([2]))));
+  const head = new Uint8Array(86); head.set(salt, 0); new DataView(head.buffer).setUint32(16, 4096); head[20] = 65; head.set(asPub, 21);
+  return cat8(head, ct);
+}
+async function sendPush(b, v, sub, msg, now = Date.now()) {
+  try {
+    b.take();
+    const r = await mfetch(b, 'push', sub.endpoint, { method: 'POST', body: await pushEncrypt(sub.p256dh, sub.auth, te8.encode(JSON.stringify(msg))), headers: {
+      authorization: await vapidAuth(v, sub.endpoint, Math.floor(now / 1000)), 'content-encoding': 'aes128gcm', 'content-type': 'application/octet-stream',
+      ttl: '21600', urgency: 'normal', ...(msg.tag ? { topic: msg.tag.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 32) } : {}) } });
+    if (r.ok) return { ok: true };
+    return { ok: false, gone: r.status === 404 || r.status === 410, error: `HTTP ${r.status} ${(await r.text().catch(() => '')).slice(0, 120)}`.trim() };
+  } catch (e) { return { ok: false, error: String(e.message || e).slice(0, 160) }; }
+}
+async function pushAll(env, b, doc, msgs, now) { // msgs: [{kind, title, body, tag, url}]; returns devices reached
+  let sent = 0, dead = false; const errs = [];
+  for (const s of doc.subs || []) for (const m of msgs) {
+    if (m.kind && s.k && s.k[m.kind] === false) continue;
+    if (b.left() < 1) { errs.push('request budget'); break; }
+    const r = await sendPush(b, doc.v, s, m, now);
+    if (r.ok) sent++; else if (r.gone) { s.gone = true; dead = true; break; } else errs.push(`${s.name || 'device'}: ${r.error}`);
+  }
+  if (dead) { doc.subs = doc.subs.filter(s => !s.gone); await putJ(env, 'push', doc); }
+  return { sent, errs };
+}
+const corsH = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, POST, OPTIONS', 'access-control-allow-headers': 'content-type', 'cache-control': 'no-store' };
+const cj = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json', ...corsH } });
+async function pushRoute(env, req, url, authed) {
+  if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: corsH });
+  const p = url.pathname;
+  if (p === '/push/key' && req.method === 'GET') return cj({ key: (await pushDoc(env, true)).v.publicKey });
+  if (req.method !== 'POST') return cj({ error: 'Not found' }, 404);
+  let body = {}; try { body = JSON.parse(await req.text()); } catch (e) { return cj({ error: 'bad body' }, 400); }
+  const subOf = x => { const e = x?.endpoint, k = x?.keys || {}; return typeof e === 'string' && /^https:\/\//.test(e) && e.length < 1000 && /^[A-Za-z0-9_-]{80,100}$/.test(k.p256dh || '') && /^[A-Za-z0-9_-]{16,32}$/.test(k.auth || '') ? { endpoint: e, p256dh: k.p256dh, auth: k.auth } : null; };
+  if (p === '/push/resubscribe') { // from the service worker when the browser swaps a subscription: the old endpoint stands in for the key
+    const doc = await pushDoc(env, false), s = doc?.subs?.find(x => x.endpoint === body.old), n = subOf(body.sub);
+    if (!s || !n) return cj({ error: 'unknown subscription' }, 404);
+    Object.assign(s, n, { at: Date.now() }); await putJ(env, 'push', doc); return cj({ ok: true });
+  }
+  if (!authed) return cj({ error: 'Wrong or missing sync key.' }, 403);
+  const dev = typeof body.device === 'string' ? body.device.slice(0, 64) : ''; if (!dev) return cj({ error: 'device id missing' }, 400);
+  const doc = await pushDoc(env, true);
+  if (p === '/push/subscribe') {
+    const n = subOf(body.sub); if (!n) return cj({ error: 'This phone gave an unusable subscription. Try again.' }, 400);
+    const k = { rec: body.kinds?.rec !== false, act: body.kinds?.act !== false };
+    doc.subs = [...(doc.subs || []).filter(x => x.id !== dev && x.endpoint !== n.endpoint), { id: dev, name: String(body.name || '').slice(0, 60), ...n, k, at: Date.now() }];
+    await putJ(env, 'push', doc); return cj({ ok: true, n: doc.subs.length });
+  }
+  if (p === '/push/unsubscribe') { doc.subs = (doc.subs || []).filter(x => x.id !== dev); await putJ(env, 'push', doc); return cj({ ok: true }); }
+  if (p === '/push/test') {
+    const s = (doc.subs || []).find(x => x.id === dev); if (!s) return cj({ error: 'This phone isn’t subscribed.' }, 404);
+    const r = await pushAll(env, budget(5), { ...doc, subs: [s] }, [{ title: 'Orbit', body: 'Notifications are working on this phone.', tag: 'test', url: './' }]);
+    return r.sent ? cj({ ok: true }) : cj({ error: r.errs[0] || 'The push service refused it.' }, 502);
+  }
+  return cj({ error: 'Not found' }, 404);
+}
+/* After a Garmin run: Recovery for today once it can be worked out (sleep and HRV in), and each activity id not announced
+   yet (today and yesterday). Numbers are the app's own: the same gfill over the last two months, as /widget does. */
+const actLine = a => [a.str != null ? `Strain ${Number(a.str).toFixed(1)}` : null, a.min ? `${Math.round(a.min)} min` : null, a.kcal ? `${a.kcal} kcal` : null, a.ahr ? `avg ${a.ahr} bpm` : null].filter(Boolean).join(' · ');
+async function notifyStep(env, b, gs, { t, gq, cap, now }) {
+  const y = addDays(t, -1), pn = gs.pn ? { ...gs.pn } : null, months = { ...Object.fromEntries(Object.entries(cap).map(([k, v]) => ['dy' + k, v])) };
+  if (!pn?.pend && !gq[t] && !gq[y]) return;
+  const month = async (kind, ym) => { const k = kind + ym; if (!(k in months)) months[k] = (await readFile(env, b, `orbit/${kind}/${ym}.json`))?.items || {}; return months[k]; };
+  const gOf = async d => gq[d]?.g || (pn?.pend ? (await month('dy', d.slice(0, 7)))[d]?.g : null) || null;
+  const gt = await gOf(t), gy = await gOf(y), ids = [...(gy?.acts || []), ...(gt?.acts || [])].map(a => a.id);
+  const recC = t >= GARMIN_M.P.from && !!(gt?.hrv && gt?.slp) && pn?.rec !== t, fresh = pn ? ids.filter(id => !(pn.a || []).includes(id)) : [];
+  const keep = a => [...new Set(a)].slice(-40);
+  if (!pn) { gs.pn = { rec: recC ? t : null, a: keep(ids) }; return; } // first run: note what's there, announce nothing
+  if (!recC && !fresh.length) { if (pn.pend) { delete pn.pend; gs.pn = pn; } return; }
+  b.take(); const doc = await getJ(env, 'push');
+  if (!doc?.subs?.length) { gs.pn = { ...pn, rec: recC ? t : pn.rec, a: keep([...(pn.a || []), ...fresh]) }; delete gs.pn.pend; return; } // nobody to tell: just keep up
+  if (b.left() < 5 + doc.subs.length * (fresh.length + 1)) { gs.pn = { ...pn, pend: 1 }; return; } // not enough of this run left: the next full run does it
+  const ym = t.slice(0, 7), pm = addDays(ym + '-01', -1).slice(0, 7), dy = { ...await month('dy', pm), ...await month('dy', ym) }, wk = { ...await month('wk', pm), ...await month('wk', ym) };
+  const hm = local(new Date(now).toISOString(), null, env).hm, f = GARMIN_M.gfill(dy, d => wk[d]?.s || null, t, undefined, +hm.slice(0, 2) * 60 + +hm.slice(3));
+  for (const d in f) { const x = { ...dy[d] }; for (const k of x.gk || []) delete x[k]; delete x.gk; delete x.src; dy[d] = f[d] ? { ...x, ...f[d] } : x; }
+  const msgs = [], x = dy[t] || {};
+  if (recC && x.rec != null) msgs.push({ kind: 'rec', title: `Recovery ${x.rec}%`, body: [x.hrv != null ? `HRV ${Math.round(x.hrv)} ms` : null, x.rhr != null ? `RHR ${x.rhr} bpm` : null, x.sp != null ? `Sleep ${x.sp}%` : null].filter(Boolean).join(' · '), tag: 'rec-' + t, url: './' });
+  for (const id of fresh) {
+    const d = (gt?.acts || []).some(a => a.id === id) ? t : y, a = (dy[d]?.acts || []).find(o => o.id === 'g' + id) || (d === t ? gt : gy)?.acts?.find(o => o.id === id); if (!a) continue;
+    const lift = /weightlifting|strength/i.test(a.n || a.k || ''), sess = lift ? wk[d]?.sName : null;
+    msgs.push({ kind: 'act', title: `${a.n || 'Activity'}${sess ? ' · ' + sess : ''}${d === y ? ' (yesterday)' : ''}`, body: actLine(a) || 'Synced from Garmin', tag: 'act-' + id, url: './' });
+  }
+  const r = msgs.length ? await pushAll(env, b, doc, msgs, now) : { sent: 0, errs: [] };
+  gs.pn = { rec: recC && x.rec != null ? t : pn.rec, a: keep([...(pn.a || []), ...fresh]), last: msgs.length ? { at: Date.now(), what: msgs.map(m => m.title), sent: r.sent } : pn.last };
+  if (r.errs.length) { gs.pn.err = r.errs[0]; gs.pn.errAt = Date.now(); }
 }
 
 /* GARMIN-MODEL BEGIN: copied from src/garmin.js by tools/build.sh; edit it there */

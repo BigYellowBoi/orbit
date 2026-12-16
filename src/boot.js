@@ -63,7 +63,7 @@ async function writeOne(p) {
   catch (e) { Cloud.failed = true; console.warn('save failed', p, e); toast(e?.code === 'quota_exceeded' ? 'Cloud storage is full. Save a backup and delete old data.' : 'Couldn’t save to the cloud. Your data is kept in this browser.', 'bad'); }
   finally { Wq.inflight.delete(p); Cloud.writing--; if (!Wq.pending.has(p)) Wq.until.set(p, Date.now() + 6000); renderSync(); if (Wq.pending.has(p)) flush(); }
 }
-const saveW = date => changed('wk', date);
+const saveW = date => { tmTouch(STATE.w[date]); changed('wk', date); }; // v1.131: an edit after a Save restarts the session timer
 const saveSettings = () => changed('settings', '');
 function saveMonths(kind, months, whole) { for (const m of months) changed(kind, m, whole); }
 
@@ -467,6 +467,7 @@ const ACT = {
     if (!sessDef(sid) || isRestSlot(sid)) return;
     const w = newWorkoutAuto(date, sid); w.nw = 1; // marks a fresh start, so an untouched one can be dropped
     if (date < today()) w.fin = true; // logged after the fact: finished, so History shows it (v1.67)
+    else w.tm = { s: 0, at: Date.now() }; // v1.131: the session timer starts with the session
     STATE.w[date] = w; const rp = (S().restPlan || []).filter(d => d !== date && d >= today());
     const sw = S().sessSwap || {}, swGone = Object.keys(sw).filter(d => d <= date || d < today());
     if (S().rotOverride || swGone.length || rp.length !== (S().restPlan || []).length) { S().rotOverride = null; S().restPlan = rp; swGone.forEach(d => delete sw[d]); saveSettings(); } // training on a planned rest day drops the plan; a swap for this day is used up
@@ -501,12 +502,12 @@ const ACT = {
   openlog: el => { ui.logDate = el.dataset.d; ui.logEdit = null; go('log'); },
   logedit: () => { ui.logEdit = ui.logDate; render(true); }, // v1.46: past logs open read-only; Edit unlocks, Save locks again
   logsave: () => {
-    flushField(); RT.stop();
+    flushField(); RT.stop(); tmPause(STATE.w[ui.logDate]);
     const d = ui.logDate; if (dropEmpty(d)) { toast('Nothing logged, so the session wasn’t kept'); go('history'); return; }
     if (STATE.w[d] && !STATE.w[d].fin && d < today()) { STATE.w[d].fin = true; saveW(d); } // a past day is finished work (v1.67)
     ui.logEdit = null; ui.exNote = null; ui.exHist = null; ui.exMore = null; ui.pick = null; toast('Saved'); render(true);
   },
-  logkeep: () => { flushField(); RT.stop(); const w = logW(); if (w) saveW(w.date); ui.editToday = !!w && !w.fin; toast(w && !w.fin ? 'Saved, still in progress' : 'Saved'); render(true); }, // v1.67: not every set is filled yet
+  logkeep: () => { flushField(); RT.stop(); const w = logW(); if (w) { tmPause(w); saveW(w.date); } ui.editToday = !!w && !w.fin; toast(w && !w.fin ? 'Saved, still in progress' : 'Saved'); render(true); }, // v1.67: not every set is filled yet
   goal: el => { if (setGoal(el.dataset.v)) saveSettings(); render(true); }, // v1.130: a same-day toggle keeps the Overload start
   goalflip: () => { setGoal(S().goal === 'grow' ? 'hold' : 'grow'); saveSettings(); toast(S().goal === 'grow' ? `Aim set to overload, +${fmt((S().progRate ?? 0.005) * 100, 2)}% a week` : 'Aim set to maintenance'); render(true); },
   prograte: el => { if (setRate(+el.dataset.v)) saveSettings(); render(true); }, // v1.130: the rate already chosen does nothing
@@ -625,6 +626,7 @@ const ACT = {
   logdone: () => {
     const a = document.activeElement; if (a && a.blur) a.blur(); // make sure the last edit is saved
     RT.stop(); // v1.121: the session is over
+    tmPause(logW()); // v1.131: the timer stops here; once Done, later edits never restart it
     if (dropEmpty(ui.logDate || today())) { toast('Nothing logged, so the session wasn’t kept'); ui.editToday = false; if (ui.tab === 'today') { resetScroll(); render(true); } else go('history'); return; }
     const w = logW(); if (w && !w.rest) { const st = wStats(w); toast(`${esc(sessName(w))} saved · ${st.sets} set${st.sets === 1 ? '' : 's'}`); }
     if (ui.tab === 'today') { if (w) { w.fin = true; saveW(w.date); } ui.editToday = false; ui.justDone = true; resetScroll(); render(true); } else go('history');
@@ -953,6 +955,7 @@ function setInput(el, final, foldDelay) {
   else if (final && row && !s.done) row.classList.remove('pr');
 }
 document.addEventListener('input', ev => { const el = ev.target; if (el.matches && el.matches('.set .in')) setInput(el, false); });
+setInterval(() => { const el = document.getElementById('sesstm'); if (el && el.dataset.run) el.textContent = fmtClock(tmSec(logW())); }, 1000); // v1.131: the running session timer
 /* ---------- swipe a set row left to delete it (v1.64, touch only; iOS style) ----------
    The row slides with the finger once the move is clearly sideways; past halfway it stays open on a Delete button.
    Rows have touch-action: pan-y, so vertical moves still scroll. Any other tap closes an open row. */

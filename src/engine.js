@@ -509,7 +509,16 @@ function actSpan(acts) { // v1.46: WHOOP activities as one span: strain (highest
   const st = acts.map(a => m(a.t)).filter(v => v != null), en = acts.filter(a => m(a.t) != null).map(a => m(a.t) + (a.min || 0)), strs = acts.map(a => a.str).filter(v => v != null);
   return { str: strs.length ? Math.max(...strs) : null, from: st.length ? hm(Math.min(...st)) : null, to: en.length ? hm(Math.max(...en)) : null };
 }
-function sessDur(w) { const m = whoopLiftMin(w.date); return m != null ? m * 60 : w.durMin ? w.durMin * 60 : (w.dur || null); } // seconds; WHOOP first, then minutes entered by hand, then old timer logs
+function sessDur(w) { const m = whoopLiftMin(w.date); return m != null ? m * 60 : w.durMin ? w.durMin * 60 : tmSec(w) || (w.dur || null); } // seconds; the watch first, then minutes entered by hand, then the session timer (v1.131), then old timer logs
+/* v1.131 session timer: w.tm = { s: seconds banked, at: ms the running stretch began (null while paused), h: hash of the log when paused }.
+   Starts with the session, pauses on Save, runs again on the next change to an unfinished log of today, stops for good on Done.
+   A stretch left running counts 4 h at most (a Save forgotten overnight). */
+const TM_MAX = 4 * 3600e3;
+const tmSec = w => !w?.tm ? null : Math.round((w.tm.s || 0) + (w.tm.at ? Math.min(TM_MAX, Math.max(0, Date.now() - w.tm.at)) / 1000 : 0));
+const tmHash = w => { const t = JSON.stringify([w.ex, w.note || '']); let h = 0; for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; return h; };
+function tmPause(w) { if (!w?.tm) return; if (w.tm.at) { w.tm.s = tmSec(w); w.tm.at = null; } w.tm.h = tmHash(w); }
+function tmTouch(w) { if (!w?.tm || w.tm.at || w.fin || w.rest || w.date !== today() || w.tm.h === tmHash(w)) return; w.tm.at = Date.now(); delete w.tm.h; }
+const fmtClock = sec => { sec = Math.max(0, Math.floor(sec || 0)); const h = Math.floor(sec / 3600), m = Math.floor(sec / 60) % 60, s = sec % 60; return h ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`; };
 
 /* ============================================================
    VOLUME — direct working sets per muscle group

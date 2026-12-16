@@ -371,6 +371,78 @@ setInterval(() => { // Traffic is live while the Data screen is open: phone numb
   const el = $('#traffic'); if (el) keepAnchor(() => morphHTML(el, Helper.traffic())); // numbers change in place; nothing moves
   if (Date.now() - Helper.at > 15e3) Helper.refresh(true);
 }, 2000);
+/* v1.131 PUSH NOTIFICATIONS: Recovery each morning and each new workout or cardio from Garmin, sent by the sync helper
+   (worker/orbit-sync.js, web push with its own VAPID key, as in command-centre). This phone subscribes with the helper's
+   SYNC_KEY, which stays in this device's localStorage (orbit-push) like the GitHub token. iPhone: home-screen app only. */
+const Push = {
+  st: null, busy: false, err: null,
+  cfg() { try { return JSON.parse(localStorage.getItem('orbit-push') || '{}'); } catch (e) { return {}; } },
+  setCfg(c) { try { localStorage.setItem('orbit-push', JSON.stringify(c)); } catch (e) { } },
+  dev() { const c = this.cfg(); if (!c.dev) { c.dev = 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8); this.setCfg(c); } return c.dev; },
+  ok() { return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window; },
+  standalone() { return navigator.standalone === true || matchMedia('(display-mode: standalone)').matches; },
+  async sub() { const r = await navigator.serviceWorker.getRegistration(); return (await r?.pushManager.getSubscription()) || null; },
+  async state() {
+    const ios = /iPhone|iPad/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    if (ios && !this.standalone()) return 'install'; if (!this.ok()) return 'none';
+    if (Notification.permission === 'denied') return 'blocked';
+    return Notification.permission === 'granted' && await this.sub() && this.cfg().on ? 'on' : 'off';
+  },
+  async refresh() { const s = await this.state().catch(() => 'none'); if (s !== this.st) { this.st = s; if (ui.tab === 'data') render(); } },
+  async api(path, body) {
+    const u = Helper.url(), key = this.cfg().key; if (!u) throw new Error('Add the sync helper address first.');
+    const r = await fetch(`${u}${path}?key=${encodeURIComponent(key || '')}`, { method: 'POST', headers: { 'content-type': 'text/plain' }, body: JSON.stringify(body) });
+    const j = await r.json().catch(() => ({})); if (r.status === 404 && !j.error) throw new Error('The helper needs updating: paste the latest orbit-sync.js into Cloudflare.');
+    if (!r.ok) throw new Error(j.error || 'The helper answered with an error (' + r.status + ').'); return j;
+  },
+  async register() { // subscribe with the helper's key (again if the key changed) and hand the subscription to it
+    const reg = await navigator.serviceWorker.ready, u = Helper.url(), r = await fetch(u + '/push/key', { cache: 'no-store' });
+    if (!r.ok) throw new Error('The helper needs updating: paste the latest orbit-sync.js into Cloudflare.');
+    const { key } = await r.json(), raw = Uint8Array.from(atob(key.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - key.length % 4) % 4)), c => c.charCodeAt(0));
+    let sub = await reg.pushManager.getSubscription(); const k = sub?.options?.applicationServerKey;
+    if (sub && !(k && new Uint8Array(k).every((x, i) => x === raw[i]))) { await sub.unsubscribe(); sub = null; }
+    sub = sub || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: raw });
+    const c = this.cfg(); await this.api('/push/subscribe', { device: this.dev(), name: /iPhone/.test(navigator.userAgent) ? 'iPhone' : 'Browser', sub: sub.toJSON(), kinds: { rec: c.rec !== false, act: c.act !== false } });
+    try { await (await caches.open('orbit-push')).put('helper', new Response(u)); } catch (e) { } // for the service worker, if the browser swaps the subscription
+  },
+  async run(f, done) { if (this.busy) return; this.busy = true; this.err = null; render(); try { await f(); if (done) toast(done); } catch (e) { this.err = e.message || String(e); } this.busy = false; this.st = null; await this.refresh(); render(); },
+  card() {
+    if (this.st == null) { this.refresh(); return ''; }
+    const c = this.cfg(), on = this.st === 'on', u = Helper.url();
+    const pillH = on ? pill('good', 'On') : this.st === 'blocked' ? pill('bad', 'Blocked') : pill('', 'Off');
+    let b = '';
+    if (this.st === 'install') b = `<p class="small dim">On iPhone, notifications only work from the home-screen app. Open Orbit from its icon to turn them on.</p>`;
+    else if (this.st === 'none') b = `<p class="small dim">This browser can't show notifications.</p>`;
+    else if (!u) b = `<p class="small dim">Add the sync helper's address above first.</p>`;
+    else if (this.st === 'blocked') b = `<p class="small dim">Notifications are turned off for Orbit in Settings → Notifications. Turn them on there, then come back.</p>`;
+    else if (!on) b = `<p class="small dim">Recovery when your sleep comes in, and each workout or cardio as Garmin syncs it.</p>
+      <label class="fl">Sync key<input class="in left" id="pu_k" type="password" value="${esc(c.key || '')}" placeholder="SYNC_KEY from Cloudflare" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
+      <div class="btnrow"><button class="btn sm" data-act="pushon"${this.busy ? ' disabled' : ''}>${this.busy ? 'Turning on…' : 'Turn on'}</button></div>`;
+    else b = `<ul class="rows"><li><span>Recovery</span><button class="pill ${c.rec !== false ? 'good' : ''}" data-act="pushkind" data-k="rec">${c.rec !== false ? 'On' : 'Off'}</button><span class="sub">Each morning, once Garmin has your sleep</span></li>
+        <li><span>Workouts and cardio</span><button class="pill ${c.act !== false ? 'good' : ''}" data-act="pushkind" data-k="act">${c.act !== false ? 'On' : 'Off'}</button><span class="sub">Weightlifting and cardio, with Strain, as Garmin syncs them</span></li></ul>
+      <div class="btnrow"><button class="link" data-act="pushtest"${this.busy ? ' disabled' : ''}>Send a test</button><button class="link dim" data-act="pushoff" style="margin-left:auto">Turn off</button></div>`;
+    const last = Helper.st?.push?.last;
+    return `<section class="card"><div class="card-h"><h2>Notifications</h2>${pillH}</div>${b}
+      ${on && last ? `<p class="xs muted">Last sent: ${esc((last.what || []).join(', '))} · ${esc(Helper.when(last.at) || '')}</p>` : ''}
+      ${on && Helper.st?.push?.error ? `<p class="small" style="color:var(--warn-ink)">${esc(Helper.st.push.error)}</p>` : ''}
+      ${this.err ? `<p class="small" style="color:var(--bad-ink)">${esc(this.err)}</p>` : ''}</section>`;
+  },
+};
+Object.assign(ACT, {
+  pushon: () => {
+    const k = ($('#pu_k')?.value || '').trim(); if (!k) { toast('Enter the sync key first', 'bad'); return; }
+    Push.setCfg({ ...Push.cfg(), key: k });
+    Push.run(async () => {
+      const p = await Notification.requestPermission(); if (p !== 'granted') throw new Error(p === 'denied' ? 'Notifications are blocked for Orbit in Settings → Notifications.' : 'Permission wasn’t given.');
+      await Push.register(); Push.setCfg({ ...Push.cfg(), on: true });
+    }, 'Notifications on');
+  },
+  pushoff: () => Push.run(async () => { const s = await Push.sub(); Push.setCfg({ ...Push.cfg(), on: false }); try { await Push.api('/push/unsubscribe', { device: Push.dev() }); } finally { await s?.unsubscribe(); } }, 'Notifications off'),
+  pushtest: () => Push.run(() => Push.api('/push/test', { device: Push.dev() }), 'Test sent'),
+  pushkind: el => { const c = Push.cfg(), k = el.dataset.k; c[k] = c[k] === false; Push.setCfg(c); Push.run(() => Push.register()); },
+});
+// keep this phone's subscription registered and on the helper's current key (once a day is plenty)
+setTimeout(() => { const c = Push.cfg(); if (c.on && Push.ok() && Notification.permission === 'granted' && Helper.url() && Date.now() - (c.reg || 0) > 864e5) Push.register().then(() => Push.setCfg({ ...Push.cfg(), reg: Date.now() })).catch(() => { }); }, 5000);
 GH.boot();
 /* Update check: GitHub Pages and iOS can keep serving an older copy for a while. version.json is fetched past every cache;
    if it names a newer build, Today shows an Update ready button that reloads under a fresh URL. */

@@ -4,7 +4,7 @@
    - Icons, manifest and vendor/ libraries: from the cache once fetched (new build = new cache, so they refresh then).
    - Google Fonts: the cached copy straight away, refreshed in the background.
    - Everything else (GitHub, the sync helper, friends' files, version.json) is left alone: always the network. */
-const VER = '1.130', CACHE = 'orbit-' + VER, SHELL = ['./', 'manifest.webmanifest', 'apple-touch-icon.png', 'icon-any-32.png', 'icon-any-192.png', 'icon-192.png'];
+const VER = '1.131', CACHE = 'orbit-' + VER, SHELL = ['./', 'manifest.webmanifest', 'apple-touch-icon.png', 'icon-any-32.png', 'icon-any-192.png', 'icon-192.png'];
 const PAGE = new URL('./', self.registration.scope).href;
 
 self.addEventListener('install', e => {
@@ -42,4 +42,35 @@ self.addEventListener('fetch', e => {
   if (req.mode === 'navigate' && u.origin === location.origin) { e.respondWith(page(req)); return; }
   if (u.host === 'fonts.googleapis.com' || u.host === 'fonts.gstatic.com') { e.respondWith(fonts(req, e)); return; }
   if (u.origin === location.origin && (/\/vendor\//.test(u.pathname) || /\.(png|webmanifest)$/.test(u.pathname))) { e.respondWith(cacheFirst(req)); return; }
+});
+
+/* v1.131 push notifications from the sync helper (worker/orbit-sync.js): { title, body, tag, url }. Every push must show a
+   notification (iOS and Chrome drop a subscription that shows nothing); with Orbit open on screen it is silent and closed
+   at once, since the app already shows the new numbers (the way hide-and-drink does it). */
+self.addEventListener('push', e => {
+  let m = {}; try { m = e.data ? e.data.json() : {}; } catch (err) { m = { title: 'Orbit', body: e.data ? e.data.text() : '' }; }
+  const icon = new URL('icon-192.png', self.registration.scope).href;
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(ws => {
+    const onScreen = ws.some(w => w.visibilityState === 'visible' && w.focused);
+    const shown = self.registration.showNotification(m.title || 'Orbit', { body: m.body || '', tag: onScreen ? 'orbit-quiet' : m.tag || undefined,
+      renotify: !onScreen && !!m.tag, silent: onScreen, icon, badge: icon, data: { url: new URL(m.url || './', self.registration.scope).href } });
+    return onScreen ? shown.then(() => self.registration.getNotifications({ tag: 'orbit-quiet' })).then(l => l.forEach(n => n.close())) : shown;
+  }));
+});
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  const url = e.notification.data?.url || self.registration.scope;
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(ws => {
+    const open = ws.find(w => w.url.startsWith(self.registration.scope));
+    return open ? open.focus() : self.clients.openWindow(url);
+  }));
+});
+self.addEventListener('pushsubscriptionchange', e => { // the browser swapped the subscription: pass the new one on (the app also re-registers when opened)
+  e.waitUntil((async () => {
+    const c = await caches.open('orbit-push'), r = await c.match('helper'); if (!r) return;
+    const helper = await r.text(), { key } = await (await fetch(helper + '/push/key')).json();
+    const raw = atob(key.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - key.length % 4) % 4));
+    const sub = await self.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: Uint8Array.from(raw, ch => ch.charCodeAt(0)) });
+    await fetch(helper + '/push/resubscribe', { method: 'POST', headers: { 'content-type': 'text/plain' }, body: JSON.stringify({ old: e.oldSubscription?.endpoint, sub: sub.toJSON() }) });
+  })().catch(() => { }));
 });
