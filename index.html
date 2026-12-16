@@ -389,7 +389,7 @@ textarea.in { text-align: left; font-size: 15px; min-height: 76px; padding: 10px
 .sess-top .t { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .sess-top .t b { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sess-top .t small { font-size: 12px; color: var(--ink-3); }
-.sess-top .tmr { font-family: var(--f-num); font-variant-numeric: tabular-nums; min-width: 4.2em; justify-content: center; } .sess-top .tmr.paused { opacity: .55; } .sess-top .tmr.paused::before { border-radius: 1px; }
+.sess-top .tmr { font-family: var(--f-num); font-variant-numeric: tabular-nums; font-size: 24px; font-weight: 700; line-height: 1; padding: 8px 14px; gap: 8px; min-width: 4.6em; justify-content: center; } .sess-top .tmr::before { width: 9px; height: 9px; } .sess-top .tmr.paused { opacity: .55; } .sess-top .tmr.paused::before { border-radius: 2px; }
 .ex { gap: 10px; }
 .ex-h { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
 .ex-h h3 { font-size: 17px; min-width: 0; }
@@ -1046,7 +1046,7 @@ function emptyData() { return { settings: defaultSettings(), w: {}, d: {}, v: 0 
 /* ============================================================
    STATE
    ============================================================ */
-const APP_VERSION = '1.131'; // from VERSION, filled in by tools/build.sh
+const APP_VERSION = '1.132'; // from VERSION, filled in by tools/build.sh
 const verNum = v => String(v).split('.').map(Number); // compare 1.10 > 1.9 properly
 const newerVer = (a, b) => { const x = verNum(a), y = verNum(b); for (let i = 0; i < Math.max(x.length, y.length); i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
 const STATE = emptyData();
