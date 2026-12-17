@@ -30,7 +30,7 @@ const noteId = k => k.replace(/[^a-z0-9]/gi, '_');
 function vNotes() {
   const all = noteEntries(), f = ui.noteG || 'all';
   const has = Object.keys(NOTE_GROUPS).filter(g => all.some(n => n.groups.includes(g)));
-  let h = !ui.noteNew ? `<button class="btn ghost" data-act="notenew" style="align-self:flex-start">+ Add a note</button>` : `<section class="card"><div class="card-h"><h2>Add a note</h2><button class="link dim" data-act="notenew">Cancel</button></div>
+  let h = !ui.noteNew ? `<button class="link" data-act="notenew" style="align-self:flex-start">+ Add a note</button>` : `<section class="card"><div class="card-h"><h2>Add a note</h2><button class="link dim" data-act="notenew">Cancel</button></div>
     <div class="fields" style="grid-template-columns:minmax(0,1fr)"><label class="fl">Muscle group<select class="in" id="ng">${Object.entries(NOTE_GROUPS).filter(([g]) => g !== 'other').map(([g, l]) => `<option value="${g}" ${g === (f === 'all' ? 'general' : f) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
     <label class="fl">Note<textarea class="in" id="nt" placeholder="Technique cues, machine settings, anything to remember"></textarea></label></div>
     <div class="btnrow"><button class="btn sm" data-act="noteadd">Add note</button></div></section>`;

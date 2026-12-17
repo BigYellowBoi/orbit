@@ -17,6 +17,11 @@ for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
   if (/^\.top \.iconbtn/.test(sel) && /box-shadow:\s*0 0 \d+px/.test(body)) bad.push(`${sel}: glow on a header icon`);
 }
 for (const [, y1, y2] of css.matchAll(/cubic-bezier\(\s*[\d.]+\s*,\s*(-?[\d.]+)\s*,\s*[\d.]+\s*,\s*(-?[\d.]+)\s*\)/g)) if (+y1 > 1 || +y2 > 1 || +y1 < 0 || +y2 < 0) bad.push(`overshoot curve (${y1}, ${y2})`);
+// v1.134: an older rule that resets a capsule's padding, height or fill outranks the design block (.notes .btnrow .link did)
+const dsAt = css.indexOf('v1.133 design system') >= 0 ? css.length : 0; // comments are stripped, so find the block by its first rule
+const blockAt = css.indexOf('.top .iconbtn { position: relative');
+for (const m of css.slice(0, blockAt).matchAll(/([^{}]+)\{([^{}]*)\}/g)) { const sel = m[1].replace(/\s+/g, ' ').trim();
+  if (/\.(link|chip)\b/.test(sel) && !/\.inline|^\.(link|chip)(\.[a-z]+)*$/.test(sel.split(',').pop().trim()) && /(^|;)\s*(padding|min-height|height|background|border)\s*:/.test(m[2])) bad.push(`${sel}: overrides a capsule's shape outside the design block`); }
 ok(!bad.length, 'off-scale or off-system values:\n  ' + bad.join('\n  '));
 ok(/prefers-reduced-motion: reduce\)\s*\{\s*\*:not/.test(css), 'Reduce Motion stops every animation');
 const js = ['views', 'boot', 'whoop', 'hspan', 'notes', 'gh'].map(f => readFileSync(new URL(`../src/${f}.js`, import.meta.url), 'utf8')).join('\n');

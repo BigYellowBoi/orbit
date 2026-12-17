@@ -416,7 +416,7 @@ textarea.in { text-align: left; font-size: 15px; min-height: 76px; padding: 10px
 .exhist li { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 10px; padding: 5px 0; font-size: 13px; border-top: 1px solid var(--line); align-items: baseline; }
 .exhist li:first-child { border-top: 0; }
 .exhist li small { display: block; color: var(--ink-3); font-size: 12px; }
-.exhist .link { align-self: flex-start; min-height: 30px; font-size: 13px; }
+.exhist .link { align-self: flex-start; }
 .ex-meta { font-size: 13px; color: var(--ink-3); margin-top: -6px; }
 .aim { font-size: 13px; color: var(--ink-2); margin-top: -6px; }
 .ex-order { font-size: 13px; color: var(--ink-2); margin-top: -6px; }
@@ -471,7 +471,7 @@ button.sn { border: 0; background: transparent; padding: 0; min-height: 44px; te
 .set.done .mark { color: var(--good-ink); }
 .set.pr .mark { color: var(--accent); }
 .set.pr .in { border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
-.ex-foot { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; } .ex-foot .link { min-height: 44px; }
+.ex-foot { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
 .ex-foot .more { margin-left: auto; }
 .ex-more { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; border-top: 1px solid var(--line); }
 .ex-nav .rng { white-space: nowrap; flex: 1; text-align: center; }
@@ -580,7 +580,6 @@ details.info summary::before { content: 'i'; width: 15px; height: 15px; border-r
 .notes li:first-child { border-top: 0; padding-top: 0; }
 .note-m { font-family: var(--f-num); font-variant-numeric: tabular-nums; font-size: 12px; color: var(--ink-3); letter-spacing: .02em; }
 .note-t { font-size: 15px; white-space: pre-wrap; overflow-wrap: anywhere; }
-.notes .btnrow .link { min-height: 30px; padding: 2px 0; font-size: 13px; }
 .hnote { grid-column: 2 / -1; font-size: 13px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: -2px; }
 .lastnote { gap: 4px; padding: 12px 14px; border-style: dashed; }
 .lastnote p { white-space: pre-wrap; color: var(--ink-2); }
@@ -708,12 +707,12 @@ body:has(#updp) .fab { bottom: calc(var(--tabh) + max(8px, calc(env(safe-area-in
 .injnote { display: flex; flex-direction: column; gap: 8px; font-size: 13px; color: var(--ink-2); background: var(--inj-soft); border-radius: 12px; padding: 10px 12px; }
 .injnote.skip { background: var(--bad-soft); } .injnote p { margin: 0; }
 .painchk { display: flex; flex-direction: column; gap: 6px; } .painchk > span { font-size: 12px; color: var(--ink-3); }
-.chips.four { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; } .chips.four .chip { padding: 6px 4px; min-height: 40px; }
+.chips.four { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
 .chip.hot.on { background: var(--bad); border-color: var(--bad); color: var(--white); }
 .redflag { color: var(--bad-ink); margin: 0; }
 .injbanner { border-color: color-mix(in srgb, var(--inj) 40%, var(--line)); padding: 10px 12px; gap: 8px; }
 .ib-h { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: 15px; } .ib-h > span { min-width: 0; }
-.injbanner .chips.four .chip { min-height: 34px; padding: 4px; font-size: 13px; } .injbanner .link.inline { align-self: flex-start; font-size: 13px; }
+.injbanner .link.inline { align-self: flex-start; font-size: 13px; }
 .sev { display: grid; gap: 6px; }
 .sevb { text-align: left; display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; min-height: 52px; border-radius: 12px; border: 1px solid var(--line-2); background: transparent; color: var(--ink); }
 .sevb b { font-weight: 600; font-size: 15px; } .sevb span { font-size: 13px; color: var(--ink-3); }
@@ -926,6 +925,11 @@ body:has(#updp) .fab { bottom: calc(var(--tabh) + max(8px, calc(env(safe-area-in
 .btnrow { gap: 8px; align-items: center; }
 .ex-foot { gap: 8px; } .ex-foot .link { min-height: 0; }
 .ex-foot .more { margin-left: auto; }
+/* Filters (tap to toggle): borderless tonal capsules; on is a light fill. Text centred as in .link. */
+.chip { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: var(--h-sm); padding: 2px 14px 0; border: 0; background: var(--tone); color: var(--ink-2); font-size: 13px; font-weight: 600; line-height: 1; }
+.chip.on { background: var(--ink); color: var(--bg); }
+.chip .muted { opacity: .7; }
+.chips.four .chip { padding: 2px 4px 0; min-height: var(--h-md); } .injbanner .chips.four .chip { min-height: var(--h-sm); }
 /* Status is a dot and text, never a container */
 .chips.one .pill { background: none; padding: 0 12px 0 0; font-size: 13px; color: var(--ink-2); }
 .chips.one .pill::before { display: block; background: var(--ink-3); }
@@ -1073,7 +1077,7 @@ function emptyData() { return { settings: defaultSettings(), w: {}, d: {}, v: 0 
 /* ============================================================
    STATE
    ============================================================ */
-const APP_VERSION = '1.133'; // from VERSION, filled in by tools/build.sh
+const APP_VERSION = '1.134'; // from VERSION, filled in by tools/build.sh
 const verNum = v => String(v).split('.').map(Number); // compare 1.10 > 1.9 properly
 const newerVer = (a, b) => { const x = verNum(a), y = verNum(b); for (let i = 0; i < Math.max(x.length, y.length); i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
 const STATE = emptyData();
@@ -2866,7 +2870,7 @@ const noteId = k => k.replace(/[^a-z0-9]/gi, '_');
 function vNotes() {
   const all = noteEntries(), f = ui.noteG || 'all';
   const has = Object.keys(NOTE_GROUPS).filter(g => all.some(n => n.groups.includes(g)));
-  let h = !ui.noteNew ? `<button class="btn ghost" data-act="notenew" style="align-self:flex-start">+ Add a note</button>` : `<section class="card"><div class="card-h"><h2>Add a note</h2><button class="link dim" data-act="notenew">Cancel</button></div>
+  let h = !ui.noteNew ? `<button class="link" data-act="notenew" style="align-self:flex-start">+ Add a note</button>` : `<section class="card"><div class="card-h"><h2>Add a note</h2><button class="link dim" data-act="notenew">Cancel</button></div>
     <div class="fields" style="grid-template-columns:minmax(0,1fr)"><label class="fl">Muscle group<select class="in" id="ng">${Object.entries(NOTE_GROUPS).filter(([g]) => g !== 'other').map(([g, l]) => `<option value="${g}" ${g === (f === 'all' ? 'general' : f) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
     <label class="fl">Note<textarea class="in" id="nt" placeholder="Technique cues, machine settings, anything to remember"></textarea></label></div>
     <div class="btnrow"><button class="btn sm" data-act="noteadd">Add note</button></div></section>`;
