@@ -687,19 +687,27 @@ async function pushRoute(env, req, url, authed) {
 }
 /* After a Garmin run: Recovery for today once it can be worked out (sleep and HRV in), and each activity id not announced
    yet (today and yesterday). Numbers are the app's own: the same gfill over the last two months, as /widget does. */
+const NOTE_AGE = 180; // v1.135: minutes after an activity ends that it is still news
 const actLine = a => [a.str != null ? `Strain ${Number(a.str).toFixed(1)}` : null, a.min ? `${Math.round(a.min)} min` : null, a.kcal ? `${a.kcal} kcal` : null, a.ahr ? `avg ${a.ahr} bpm` : null].filter(Boolean).join(' · ');
 async function notifyStep(env, b, gs, { t, gq, cap, now }) {
   const y = addDays(t, -1), pn = gs.pn ? { ...gs.pn } : null, months = { ...Object.fromEntries(Object.entries(cap).map(([k, v]) => ['dy' + k, v])) };
   if (!pn?.pend && !gq[t] && !gq[y]) return;
   const month = async (kind, ym) => { const k = kind + ym; if (!(k in months)) months[k] = (await readFile(env, b, `orbit/${kind}/${ym}.json`))?.items || {}; return months[k]; };
   const gOf = async d => gq[d]?.g || (pn?.pend ? (await month('dy', d.slice(0, 7)))[d]?.g : null) || null;
-  const gt = await gOf(t), gy = await gOf(y), ids = [...(gy?.acts || []), ...(gt?.acts || [])].map(a => a.id);
-  const recC = t >= GARMIN_M.P.from && !!(gt?.hrv && gt?.slp) && pn?.rec !== t, fresh = pn ? ids.filter(id => !(pn.a || []).includes(id)) : [];
+  const gt = await gOf(t), gy = await gOf(y) || (!pn ? (await month('dy', y.slice(0, 7)))[y]?.g : null), ids = [...(gy?.acts || []), ...(gt?.acts || [])].map(a => a.id);
+  /* v1.135: announce only activities that are worth a ping now: not walks (Orbit doesn't log them), and ended in the last
+     NOTE_AGE minutes. Anything else new is recorded without a notification. 17 Dec: the first run only saw the days that
+     run wrote, so yesterday's lift and Stairmaster went out as "(yesterday)" with today's when yesterday's file next changed. */
+  const lm = local(new Date(now).toISOString(), null, env).hm, nowM = +lm.slice(0, 2) * 60 + +lm.slice(3);
+  const tell = (a, d) => { if (!a || /walk|hik/i.test(a.k || '') || /^walk/i.test(a.n || '')) return false; const m = /^(\d\d):(\d\d)$/.exec(a.t || ''); if (!m) return false;
+    return nowM + (d === t ? 0 : 1440) - (+m[1] * 60 + +m[2] + (a.min || 0)) <= NOTE_AGE; };
+  const actOf = id => { const at = (gt?.acts || []).find(a => a.id === id); return at ? [at, t] : [(gy?.acts || []).find(a => a.id === id), y]; };
+  const recC = t >= GARMIN_M.P.from && !!(gt?.hrv && gt?.slp) && pn?.rec !== t, newIds = pn ? ids.filter(id => !(pn.a || []).includes(id)) : [], fresh = newIds.filter(id => tell(...actOf(id)));
   const keep = a => [...new Set(a)].slice(-40);
   if (!pn) { gs.pn = { rec: recC ? t : null, a: keep(ids) }; return; } // first run: note what's there, announce nothing
-  if (!recC && !fresh.length) { if (pn.pend) { delete pn.pend; gs.pn = pn; } return; }
+  if (!recC && !fresh.length) { if (pn.pend || newIds.length) { delete pn.pend; gs.pn = { ...pn, a: keep([...(pn.a || []), ...newIds]) }; } return; }
   b.take(); const doc = await getJ(env, 'push');
-  if (!doc?.subs?.length) { gs.pn = { ...pn, rec: recC ? t : pn.rec, a: keep([...(pn.a || []), ...fresh]) }; delete gs.pn.pend; return; } // nobody to tell: just keep up
+  if (!doc?.subs?.length) { gs.pn = { ...pn, rec: recC ? t : pn.rec, a: keep([...(pn.a || []), ...newIds]) }; delete gs.pn.pend; return; } // nobody to tell: just keep up
   if (b.left() < 5 + doc.subs.length * (fresh.length + 1)) { gs.pn = { ...pn, pend: 1 }; return; } // not enough of this run left: the next full run does it
   const ym = t.slice(0, 7), pm = addDays(ym + '-01', -1).slice(0, 7), dy = { ...await month('dy', pm), ...await month('dy', ym) }, wk = { ...await month('wk', pm), ...await month('wk', ym) };
   const hm = local(new Date(now).toISOString(), null, env).hm, f = GARMIN_M.gfill(dy, d => wk[d]?.s || null, t, undefined, +hm.slice(0, 2) * 60 + +hm.slice(3));
@@ -712,7 +720,7 @@ async function notifyStep(env, b, gs, { t, gq, cap, now }) {
     msgs.push({ kind: 'act', title: `${a.n || 'Activity'}${sess ? ' · ' + sess : ''}${d === y ? ' (yesterday)' : ''}`, body: actLine(a) || 'Synced from Garmin', tag: 'act-' + id, url: './' });
   }
   const r = msgs.length ? await pushAll(env, b, doc, msgs, now) : { sent: 0, errs: [] };
-  gs.pn = { rec: recC && x.rec != null ? t : pn.rec, a: keep([...(pn.a || []), ...fresh]), last: msgs.length ? { at: Date.now(), what: msgs.map(m => m.title), sent: r.sent } : pn.last };
+  gs.pn = { rec: recC && x.rec != null ? t : pn.rec, a: keep([...(pn.a || []), ...newIds]), last: msgs.length ? { at: Date.now(), what: msgs.map(m => m.title), sent: r.sent } : pn.last };
   if (r.errs.length) { gs.pn.err = r.errs[0]; gs.pn.errAt = Date.now(); }
 }
 

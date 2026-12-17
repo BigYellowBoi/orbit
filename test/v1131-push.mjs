@@ -1,6 +1,9 @@
 // v1.131 push notifications in worker/orbit-sync.js: VAPID + RFC 8291 payloads decrypt with the phone's keys, subscribe needs SYNC_KEY,
 // the first run announces nothing, then Recovery once a day and each new Garmin activity once. Synthetic data. Run: node test/v1131-push.mjs
 import fs from 'fs'; import os from 'os'; import path from 'path'; import crypto from 'crypto';
+// v1.135: a fixed clock, 8 pm Brisbane today, since only activities that ended in the last 3 h are announced
+{ const RD = Date, d0 = new RD(RD.now() + 600 * 60000).toISOString().slice(0, 10), FIX = RD.parse(d0 + 'T20:00:00+10:00');
+  globalThis.Date = class extends RD { constructor(...a) { super(...(a.length ? a : [FIX])); } static now() { return FIX; } }; }
 const here = path.dirname(new URL(import.meta.url).pathname);
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'orbit-push-'));
 fs.copyFileSync(path.join(here, '../worker/orbit-sync.js'), path.join(tmp, 'w.mjs'));
@@ -70,7 +73,7 @@ console.log('runs');
 sent.length = 0;
 let r = await (await W.fetch(new Request('https://w/garmin?key=k3y'), env, { waitUntil() { } })).json(); ok(r.ok, 'first run ok ' + (r.error || ''));
 ok(sent.length === 0, 'first run after setup announces nothing (activity already there)');
-acts = [...acts, { activityId: 8, activityName: 'Stair Stepper', activityType: { typeKey: 'stair_climbing' }, startTimeLocal: today + ' 08:00:00', startTimeGMT: today + ' 22:00:00', duration: 1200, calories: 200, averageHR: 140, hrTimeInZone_2: 300, hrTimeInZone_3: 900 }];
+acts = [...acts, { activityId: 8, activityName: 'Stair Stepper', activityType: { typeKey: 'stair_climbing' }, startTimeLocal: today + ' 19:00:00', startTimeGMT: today + ' 09:00:00', duration: 1200, calories: 200, averageHR: 140, hrTimeInZone_2: 300, hrTimeInZone_3: 900 }];
 r = await (await W.fetch(new Request('https://w/garmin?key=k3y'), env, { waitUntil() { } })).json();
 let m = sent.map(o => decrypt(o.body)); ok(m.length === 1 && /^Stairmaster/.test(m[0].title) && /Strain \d/.test(m[0].body) && /20 min/.test(m[0].body), 'new activity announced: ' + JSON.stringify(m[0]));
 sent.length = 0; sleepOn = true;
@@ -89,7 +92,13 @@ acts = [...acts, { activityId: 10, activityName: 'Walk', activityType: { typeKey
 await W.fetch(new Request('https://w/garmin?key=k3y'), env, { waitUntil() { } }); ok(sent.length === 0, 'activities off: not sent');
 // dead subscription removed
 await call('/push/subscribe?key=k3y', { device: 'd1', name: 'iPhone', sub });
-gone = true; acts = [...acts, { activityId: 11, activityName: 'Walk', activityType: { typeKey: 'walking' }, startTimeLocal: today + ' 19:00:00', startTimeGMT: today + ' 09:00:00', duration: 600 }];
+// v1.135: walks and activities that ended over 3 h ago are recorded, not announced
+sent.length = 0; acts = [...acts, { activityId: 12, activityName: 'Walk', activityType: { typeKey: 'walking' }, startTimeLocal: today + ' 19:30:00', startTimeGMT: today + ' 09:30:00', duration: 1560 },
+  { activityId: 13, activityName: 'Stair Stepper', activityType: { typeKey: 'stair_climbing' }, startTimeLocal: today + ' 12:00:00', startTimeGMT: today + ' 02:00:00', duration: 1800 }];
+await W.fetch(new Request('https://w/garmin?key=k3y'), env, { waitUntil() { } }); ok(sent.length === 0, 'a walk and a 7-hour-old Stairmaster: no notification');
+{ const g = JSON.parse(kv.get('garmin')); ok(['12', '13'].every(id => g.pn.a.includes(id)), 'both recorded, so never announced later'); }
+gone = true; acts = [...acts, { activityId: 11, activityName: 'Stair Stepper', activityType: { typeKey: 'stair_climbing' }, startTimeLocal: today + ' 19:30:00', startTimeGMT: today + ' 09:30:00', duration: 600 }];
 await W.fetch(new Request('https://w/garmin?key=k3y'), env, { waitUntil() { } });
+if (JSON.parse(kv.get('garmin')).pn.pend) await W.fetch(new Request('https://w/garmin?key=k3y'), env, { waitUntil() { } }); // short of budget: the next run sends it
 ok(JSON.parse(kv.get('push')).subs.length === 0, 'a 410 removes the subscription');
 console.log(`${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
