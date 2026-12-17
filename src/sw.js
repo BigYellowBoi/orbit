@@ -3,7 +3,7 @@
      network fails or takes over 4 s.
    - Icons, manifest and vendor/ libraries: from the cache once fetched (new build = new cache, so they refresh then).
    - Google Fonts: the cached copy straight away, refreshed in the background.
-   - Everything else (GitHub, the sync helper, friends' files, version.json) is left alone: always the network. */
+   - Everything else (GitHub, the sync helper, version.json) is left alone: always the network. */
 const VER = '__APP_VERSION__', CACHE = 'orbit-' + VER, SHELL = ['./', 'manifest.webmanifest', 'apple-touch-icon.png', 'icon-any-32.png', 'icon-any-192.png', 'icon-192.png'];
 const PAGE = new URL('./', self.registration.scope).href;
 

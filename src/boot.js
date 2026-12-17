@@ -247,7 +247,7 @@ function render(force) {
     if (Math.abs(scrollY0() - y) > 1) scrollToY(y); // a re-render keeps your place; changing tabs scrolls to the top in go()
   }
   v.classList.toggle('cols', ['strength', 'body', 'data'].includes(ui.tab) || (ui.tab === 'today' && !(STATE.w[today()] && (!STATE.w[today()].fin || ui.editToday)) && !ui.dayOff)); // two columns on wide screens (CSS decides when)
-  document.querySelectorAll('.tabs [data-tab]').forEach(b => b.setAttribute('aria-current', b.dataset.tab === ({ log: 'history', friends: 'history', injuries: 'today', ...Object.fromEntries(NAV_SCREENS.map(k => [k, 'today'])), healthspan: 'body' }[ui.tab] || ui.tab) ? 'page' : 'false'));
+  document.querySelectorAll('.tabs [data-tab]').forEach(b => b.setAttribute('aria-current', b.dataset.tab === ({ log: 'history', injuries: 'today', ...Object.fromEntries(NAV_SCREENS.map(k => [k, 'today'])), healthspan: 'body' }[ui.tab] || ui.tab) ? 'page' : 'false'));
   const g = $('#gear'); g.setAttribute('aria-current', ui.tab === 'data' ? 'page' : 'false'); g.setAttribute('aria-label', ui.tab === 'data' ? 'Back' : 'Settings: sync, imports and backups');
   renderSync(); renderMark(); renderUpdate(); renderFab(); renderReorder(); renderDaybar(); renderHback(); renderHsMini(); layoutRfx(); renderPick();
   fadeCheck();
@@ -406,9 +406,8 @@ function go(tab) {
   if (pp && ((tab === 'history' && ui.tab !== 'log') || (tab === 'log' && ui.tab === 'data' && ui.logDate === pp.date))) { ui.pastPlace = null; if (STATE.w[pp.date] && !emptyW(STATE.w[pp.date])) { backPast = pp; tab = 'log'; ui.logDate = pp.date; } }
   if (tab === 'today') ui.logDate = null;
   if (tab !== 'log') ui.logEdit = null; // a past log goes back to read-only once you leave it (v1.46)
-  if (tab !== 'injuries') ui.injForm = null; if (tab !== 'friends') { ui.frAdd = false; ui.frEdit = null; }
+  if (tab !== 'injuries') ui.injForm = null;
   const prevTab = ui.tab; ui.tab = tab; ui.confirm = null; ui.pickSess = null; ui.editEx = null; ui.volG = null;
-  if (tab === 'friends') setTimeout(frStale, 0); // links older than 10 minutes are read again
   if (backPast) { ui.logEdit = backPast.date; ui.exNote = backPast.exNote; ui.exHist = backPast.exHist; ui.exMore = backPast.exMore; ui.pick = backPast.pick; }
   const back = tab === 'today' && ui.logPlace && !leaving && prevTab !== 'today' && ui.logPlace.date === today() && STATE.w[today()] ? ui.logPlace : null;
   if (back) { ui.editToday = back.editToday; ui.exNote = back.exNote; ui.exHist = back.exHist; ui.exMore = back.exMore; ui.pick = back.pick; }
@@ -434,6 +433,7 @@ function sweepSettings() { // one-off settings migrations to save, and blank exe
   let ch = !!ui.migSave; ui.migSave = false; if (syncSets()) ch = true;
   for (const id of Object.keys(S().ex)) if (id !== ui.editEx && blankEx(id)) { delete S().ex[id]; ch = true; }
   for (const [id, x] of Object.entries(S().ex)) if (x.base && x.base.r > 0 && !x.bctx && snapBase(id)) ch = true; // v1.44: fix each stated max to the slot it has now, once
+  if (S().friends) { delete S().friends; ch = true; } try { localStorage.removeItem('orbit-friends-v1'); } catch (e) { } // v1.133: Friends removed
   if (!S().hsMiles) { S().hsMiles = { 7: { d: '2025-03-18', src: 'whoop' }, 8: { d: '2026-04-05', src: 'whoop' }, 9: { d: '2026-06-28', src: 'whoop' } }; ch = true; } // v1.72: WHOOP's Healthspan milestones so far, once; Orbit adds later ones
   if (ch) saveSettings();
 }
@@ -545,23 +545,6 @@ const ACT = {
   injreopen: el => { const i = S().inj?.[el.dataset.id]; if (!i) return; delete i.end; saveSettings(); render(true); },
   injdel: el => { const id = el.dataset.id; if (ui.confirm !== 'injdel' + id) { ui.confirm = 'injdel' + id; render(true); return; } delete S().inj[id]; if (!Object.keys(S().inj).length) delete S().inj; ui.confirm = null; saveSettings(); render(true); },
   injex: el => { const i = S().inj?.[el.dataset.id]; if (!i) return; i.ex = { ...(i.ex || {}) }; if (el.dataset.v) i.ex[el.dataset.k] = el.dataset.v; else delete i.ex[el.dataset.k]; saveSettings(); render(true); },
-  fradd: () => { ui.frAdd = !ui.frAdd; render(true); },
-  frpick: el => { ui.fr = el.dataset.id; ui.frOpen = null; ui.frEdit = null; render(true); },
-  fropen: el => { ui.frOpen = ui.frOpen === el.dataset.k ? null : el.dataset.k; render(true); },
-  frall: () => { ui.frAll = !ui.frAll; render(true); },
-  frrefresh: el => frFetch(el.dataset.id),
-  fredit: el => { ui.frEdit = ui.frEdit === el.dataset.id ? null : el.dataset.id; ui.confirm = null; render(true); },
-  frsave: () => {
-    const name = ($('#frname')?.value || '').trim().slice(0, 30), url = ($('#frurl')?.value || '').trim();
-    if (!/^https:\/\/\S+$/.test(url)) { toast('Paste an https link to his file, or open the file instead', 'bad'); return; }
-    const id = 'f' + Date.now().toString(36); S().friends = { ...(S().friends || {}), [id]: { name, url } }; saveSettings();
-    ui.fr = id; ui.frAdd = false; render(true); frFetch(id); },
-  frupd: el => { const f = S().friends?.[el.dataset.id]; if (!f) return; const url = ($('#freurl')?.value || '').trim();
-    if (url && !/^https:\/\/\S+$/.test(url)) { toast('That link needs to start with https://', 'bad'); return; }
-    f.name = ($('#frename')?.value || '').trim().slice(0, 30); const ch = url !== (f.url || ''); if (url) f.url = url; else delete f.url;
-    ui.frEdit = null; saveSettings(); render(true); if (ch && url) frFetch(el.dataset.id); },
-  frdel: el => { const id = el.dataset.id; if (ui.confirm !== 'frdel' + id) { ui.confirm = 'frdel' + id; render(true); return; }
-    delete S().friends[id]; delete frCache()[id]; frStore(); ui.confirm = null; ui.frEdit = null; ui.fr = null; saveSettings(); render(true); },
   exhist: el => { const i = +el.dataset.e; ui.exHist = ui.exHist === i ? null : i; render(true); },
   exopen: el => { const w = logW(), e = w?.ex[+el.dataset.e]; if (!e) return; const k = exKey(w, e); ui.exOpen.add(k); ui.exFold.delete(k); render(true); }, // v1.76: a folded exercise opens on tap
   exfold: el => { const w = logW(), i = +el.dataset.e, e = w?.ex[i]; if (!e) return; flushField(); const k = exKey(w, e); ui.exOpen.delete(k); ui.exFold.add(k); if (ui.exHist === i) ui.exHist = null; if (ui.exMore === i) ui.exMore = null; if (ui.exNote === i && !(e.note || '').trim()) ui.exNote = null; render(true); },
@@ -724,13 +707,6 @@ const INP = {
   injstart: el => { if (ui.injForm) ui.injForm.start = el.value; },
   injnote: el => { if (ui.injForm) ui.injForm.note = el.value; },
   injadd: el => { const i = S().inj?.[el.dataset.id], id = el.value; if (!i || !id) return; i.ex = { ...(i.ex || {}), [id]: 'adj' }; saveSettings(); toast(`${esc(exDef(id).name)} added`); render(true); },
-  frfile: async el => {
-    const f = el.files?.[0]; if (!f) return;
-    try { const parsed = frParse(JSON.parse(await f.text())); let id = el.dataset.id;
-      if (!id) { id = 'f' + Date.now().toString(36); S().friends = { ...(S().friends || {}), [id]: { name: ($('#frname')?.value || '').trim().slice(0, 30) || parsed.name || '' } }; saveSettings(); }
-      frKeep(id, parsed); ui.fr = id; ui.frAdd = false; ui.frEdit = null; toast(`${parsed.sessions.length} sessions loaded`); render(true); }
-    catch (e) { toast(esc(e instanceof SyntaxError ? 'That file isn’t JSON.' : e.message || 'That file couldn’t be read.'), 'bad'); el.value = ''; }
-  },
   w: el => setInput(el, true),
   r: el => setInput(el, true),
   swapex: el => { const id = el.value, w = logW(), e = w?.ex[+el.dataset.e]; if (!id || !e) return; const from = exDef(e.id).name;
@@ -785,10 +761,14 @@ document.addEventListener('pointerdown', ev => {
   const el = g.closest('[data-dragitem]'), list = el?.parentElement; if (!el || !list) return;
   const sibs = [...list.children].filter(c => c.hasAttribute('data-dragitem')); if (sibs.length < 2) return;
   ev.preventDefault();
-  if (g.dataset.grip === 'ex') flushField(); // a set or note mid-typing is saved before anything moves (v1.39)
+  let shut = false;
+  if (g.dataset.grip === 'ex') { flushField(); // a set or note mid-typing is saved before anything moves (v1.39)
+    // v1.133: every card shows only its header line while rearranging; the grabbed card stays under the finger
+    const t0 = el.getBoundingClientRect().top; list.classList.add('reo-shut'); shut = true;
+    const d = el.getBoundingClientRect().top - t0; if (Math.abs(d) > 1) scrollToY(scrollY0() + d); }
   const rects = sibs.map(s => s.getBoundingClientRect());
   const gap = rects.length > 1 ? Math.max(0, rects[1].top - rects[0].bottom) : 8;
-  drag = { el, list, sibs, rects, gap, from: sibs.indexOf(el), to: sibs.indexOf(el), y0: ev.clientY, y: ev.clientY, sy0: scrollY0(), kind: g.dataset.grip, pid: ev.pointerId, raf: 0 };
+  drag = { el, list, sibs, rects, gap, from: sibs.indexOf(el), to: sibs.indexOf(el), y0: ev.clientY, y: ev.clientY, sy0: scrollY0(), kind: g.dataset.grip, pid: ev.pointerId, raf: 0, shut };
   try { g.setPointerCapture(ev.pointerId); } catch (e) { }
   el.classList.add('dragging'); document.body.classList.add('is-dragging');
 });
@@ -820,8 +800,12 @@ document.addEventListener('pointermove', ev => {
 });
 function endDrag(ev) {
   if (!drag || (ev && ev.pointerId !== drag.pid)) return;
-  const { from, to, kind, list, sibs, raf } = drag; drag = null; cancelAnimationFrame(raf); flushedEl = null;
-  const y = scrollY0(), keep = () => { if (Math.abs(scrollY0() - y) > 1) scrollToY(y); };
+  const { from, to, kind, list, sibs, raf, shut, el } = drag; drag = null; cancelAnimationFrame(raf); flushedEl = null;
+  let y = scrollY0(), keep = () => { if (Math.abs(scrollY0() - y) > 1) scrollToY(y); };
+  if (shut) { // v1.133: cards open again as they were (filled ones stay folded); the card just dropped keeps its place on screen
+    const at = el.getBoundingClientRect().top, idx = ev && ev.type !== 'pointercancel' ? to : from;
+    keep = () => { const c = $(`#ex${idx}`); if (!c) return; const d = c.getBoundingClientRect().top - at; if (Math.abs(d) > 1) scrollToY(scrollY0() + d); };
+    list.classList.remove('reo-shut'); }
   if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
   requestAnimationFrame(keep); setTimeout(keep, 80); setTimeout(keep, 250); // iOS can jump to the top after the dragged row is replaced
   document.body.classList.remove('is-dragging'); sibs.forEach(s => { s.style.transform = ''; s.classList.remove('dragging'); });

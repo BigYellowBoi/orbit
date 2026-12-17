@@ -121,8 +121,9 @@ const NAV_NAME = { today: 'Today', health: 'Health monitor', sleep: 'Sleep', rec
 function navName(e) { if (e.screen === 'activity') return STATE.d[e.params?.d]?.acts?.[e.params?.i]?.n || 'Activity'; return NAV_NAME[e.screen] || 'Back'; }
 function wBack() { return ''; } // v1.89: the back button lives in the header, where the logo is (renderHback)
 const RING_SCREENS = ['sleep', 'recovery', 'strain'];
-/* v1.110: sub-screens opened from a tab (past log, Injuries, Friends) get the same chevron, back to where they came from */
-const SUB_PARENT = { log: 'history', injuries: 'today', friends: 'history' };
+const TAB_TITLE = { history: 'History', strength: 'Strength', body: 'Body', plan: 'Plan', data: 'Settings' };
+/* v1.110: sub-screens opened from a tab (past log, Injuries) get the same chevron, back to where they came from */
+const SUB_PARENT = { log: 'history', injuries: 'today' };
 const subBack = () => !ui.nav.length && ui.tab !== 'data' && SUB_PARENT[ui.tab];
 function hdrTitle() { // the centred header title: ring screens name the day, as WHOOP does; other sub-screens name themselves
   const dayName = d => { const n = Math.round((Date.parse(d) - Date.parse(today())) / 864e5); return n === 0 ? 'Today' : n === -1 ? 'Yesterday' : n === 1 ? 'Tomorrow' : fmtDow(d) + ' ' + fmtDate(d); };
@@ -131,7 +132,6 @@ function hdrTitle() { // the centred header title: ring screens name the day, as
   if (ui.tab === 'activity') return STATE.d[ui.np?.d]?.acts?.[ui.np?.i]?.n || 'Activity';
   if (ui.tab === 'log') return fmtDow(ui.logDate || today()) + ' ' + fmtDate(ui.logDate || today());
   if (ui.tab === 'injuries') return ui.injForm ? (ui.injForm.id ? 'Edit injury' : 'New injury') : 'Injuries';
-  if (ui.tab === 'friends') return 'Friends';
   return '';
 }
 function renderHback() { // while the back stack has a screen (or a sub-screen is open): chevron in place of the logo, title in the centre
@@ -139,7 +139,7 @@ function renderHback() { // while the back stack has a screen (or a sub-screen i
   const e = ui.nav[ui.nav.length - 1], sub = subBack(), on = (!!e && ui.tab !== 'data') || !!sub;
   b.hidden = !on; if (br) br.hidden = on;
   if (on) b.setAttribute('aria-label', 'Back to ' + (e ? navName(e) : sub === 'today' ? 'Today' : 'History'));
-  const day = on ? hdrTitle() : '';
+  const day = on ? hdrTitle() : (TAB_TITLE[ui.tab] || ''); // v1.133: tab titles live in the header
   c.hidden = !day; if (c.textContent !== day) c.textContent = day;
 }
 const wTitle = (eye, title) => `<div class="wtitle"><span class="wlab">${esc(eye)}</span><h1>${esc(title)}</h1></div>`;

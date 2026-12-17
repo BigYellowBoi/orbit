@@ -25,7 +25,6 @@ const ok = (c, msg) => { if (c) passes++; else { fails++; console.log('FAIL', ms
   ok(!(await p.$('#view .link[data-tab="history"]')), 'past log: no ‹ History link');
   ok((await p.$$('#view .hero .act')).length === 1 && !(await p.$('#view .whoopact')), 'past log: activity tiles, no chips');
   await p.click('#hback'); ok(await p.evaluate(() => ui.tab) === 'history', 'chevron goes back to History');
-  await p.evaluate(() => go('friends')); h = await hdr(); ok(h.back && h.title === 'Friends', 'Friends title');
   await p.evaluate(() => go('injuries')); h = await hdr(); ok(h.back && h.title === 'Injuries', 'Injuries title');
   await p.click('#hback'); ok(await p.evaluate(() => ui.tab) === 'today', 'Injuries back to Today');
   await p.evaluate(() => navOpen('health', { d: today() })); h = await hdr(); ok(h.title === 'Health monitor' && !(await p.$('#view .wtitle')) && !(await p.$('#view .hmhow')), 'Health monitor: title in the header, ranges note behind (i)');

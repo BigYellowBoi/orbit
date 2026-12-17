@@ -94,13 +94,6 @@ const ok = (c, msg) => { if (c) passes++; else { fails++; console.log('FAIL', ms
     return { img: /<img/i.test(out), ok: /Traffic/.test(out) };
   });
   ok(!inj.img && inj.ok, 'helper status numbers cannot inject markup into Traffic');
-  // a tampered friends cache can't inject through rpe
-  const frInj = await p.evaluate(() => {
-    localStorage.setItem('orbit-friends-v1', JSON.stringify({ f1: { at: Date.now(), name: 'F', sessions: [{ d: today(), n: 'S', lift: true, s: Date.now(), e: null, dur: 60, open: false, sets: 1, ex: [['E', ['20 kg × 8']]], c: '', rpe: '7<img src=x onerror=1>' }] } }));
-    FR.cache = null; S().friends = { f1: { name: 'F' } }; ui.fr = 'f1'; ui.frOpen = today() + '|S|' + frCache().f1.sessions[0].s;
-    go('friends'); const bad = !!document.querySelector('.frdet img'); S().friends = {}; go('today'); return bad;
-  });
-  ok(!frInj, 'friends cache rpe cannot inject markup');
 
   ok(!csp.filter(t => !/evil\.example/.test(t)).length, 'no CSP violations from the app itself: ' + csp.filter(t => !/evil\.example/.test(t)).slice(0, 3).join(' / '));
   ok(!errs.length, 'no page errors: ' + errs.slice(0, 3).join(' / '));

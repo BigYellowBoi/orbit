@@ -145,11 +145,15 @@ function hsVo2In() { const v2 = hsVo2(), lastV = v2[v2.length - 1];
   return `<div class="hsvo2"><span class="small">VO2 max this week${lastV ? `<span class="xs muted">Last ${fmt(lastV.v, 1)} · ${esc(fmtD(lastV.d))}</span>` : ''}</span><input class="in" type="number" inputmode="decimal" step="0.1" min="20" max="90" id="vo2in" aria-label="VO2 max this week" ><button class="btn sm" data-act="vo2add">Save</button></div>`; }
 
 /* Body card: a summary that opens the screen */
+function hsNextMile() { // v1.133: with no birth date the orb shows years younger, so this slot shows the next milestone instead of repeating it
+  const m = healthspan().miles, top = m.length ? Math.max(...m.map(x => x.yrs)) : null;
+  return `<div class="hsst"><b>${top == null ? '–' : Math.max(1, Math.trunc(top) + 1)}</b><span>Next milestone</span></div>`;
+}
 function healthspanCard() {
   const k = hsWeek(0);
   if (!k) return `<section class="card"><div class="card-h"><h2>Healthspan</h2><span class="eyebrow">calibrating</span></div><p class="small dim">Needs 21 WHOOP recoveries in the last 31 days.</p>${hsVo2In()}</section>`;
   return `<section class="card hscard" data-act="nav" data-s="healthspan" role="button" aria-label="Open Healthspan"><div class="card-h"><h2>Healthspan${tChev}</h2></div>
-    <div class="hshero"><div class="hsst"><b style="color:${k.yCol}">${k.yrsTxt}</b><span>${k.yrsLab}</span></div>
+    <div class="hshero">${k.age != null ? `<div class="hsst"><b style="color:${k.yCol}">${k.yrsTxt}</b><span>${k.yrsLab}</span></div>` : hsNextMile()}
       ${hsOrb('sm', k.tone, k.age != null ? `<b>${k.age}</b><span>Orbit Age</span>` : `<b>${k.yrsTxt}</b><span>${k.yrsLab}</span>`, '', k.w.pace)}
       <div class="hsst"><b>${k.pace}</b><span>Pace of Aging</span></div></div></section>`;
 }

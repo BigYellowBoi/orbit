@@ -1,6 +1,6 @@
 // v1.57: PLAYWRIGHT=/path/to/playwright node test/v157.js (after tools/build.sh)
 // Today's folded exercise list, injuries (form, log card, pain check, swap), removing an exercise note, exercise dropdowns
-// grouped by muscle, alcohol mornings in Recovery the morning after, and a friend's Recomp Logbook file.
+// grouped by muscle, alcohol mornings in Recovery the morning after. (Friends was removed in v1.133.)
 const { chromium, devices } = require(process.env.PLAYWRIGHT || 'playwright');
 const path = require('path'), fs = require('fs'), os = require('os');
 const url = 'file://' + path.resolve(__dirname, '../index.html');
@@ -88,31 +88,6 @@ const ok = (c, msg) => { if (c) passes++; else { fails++; console.log('FAIL', ms
   await p.evaluate(() => go('body'));
   ok(await p.locator('.alcrow').count() === 1, 'Body card shows After alcohol on its own row');
 
-  // 6. friend: his Recomp Logbook export, loaded from a file; nothing but workouts is kept
-  const t0 = Date.parse('2026-10-19T07:05:00+10:00');
-  const exp = { app: 'recomp-logbook', version: 1, settings: { name: 'Dylan', startDate: '2026-09-01', profile: { weight: 89 } },
-    checkins: [{ date: '2026-10-19', weight: 88.4 }], intake: [{ date: '2026-10-19', kcal: 2500 }], photos: [], injuries: [],
-    workouts: [
-      { id: '2026-10-19_A', date: '2026-10-19', session: 'A', week: 7, done: true, startedAt: t0, finishedAt: t0 + 3720e3, durationSec: 3720, sessionRpe: 7, notes: 'private',
-        exercises: [{ key: 'bench', sets: [{ w: 80, r: 8, done: true }, { w: 80, r: 7, done: true }, { w: 80, r: null, done: false }] }, { key: 'lat_raise', u: 'pin', sets: [{ w: 5, r: 15, done: true }] }, { key: 'plank', sets: [{ r: 30, done: true }] }], cardio: {} },
-      { id: '2026-10-18_Z2', date: '2026-10-18', session: 'Z2', done: true, startedAt: t0 - 864e5, durationSec: 2940, exercises: [], cardio: { min: 45, hr: 131, dist: 6.1 } },
-      { id: '2026-10-17_C', date: '2026-10-17', session: 'C', done: false, exercises: [{ key: 'deadlift', sets: [{ w: 140, r: null, done: false }] }], cardio: {} },
-    ] };
-  const f = path.join(os.tmpdir(), 'dylan-recomp.json'); fs.writeFileSync(f, JSON.stringify(exp));
-  await p.evaluate(() => go('history')); await p.click('[data-tab="friends"].link');
-  ok(await p.locator('#frurl').count() === 1, 'Friends: setup card first');
-  await p.setInputFiles('input[data-in="frfile"]', f); await p.waitForSelector('.frrow');
-  const cache = await p.evaluate(() => JSON.parse(localStorage.getItem('orbit-friends-v1')));
-  const c = Object.values(cache)[0], txt = JSON.stringify(cache);
-  ok(c.sessions.length === 2, 'two sessions kept; the untouched one is dropped');
-  ok(!/88\.4|2500|private|profile|checkins/.test(txt), 'no weight, food, notes or profile stored');
-  ok(await p.evaluate(() => Object.values(S().friends)[0].name) === 'Dylan', 'name taken from his file');
-  const row = await p.locator('.frrow').first().innerText();
-  ok(/Upper Push/.test(row) && /1 h 02/.test(row) && /4 sets/.test(row) && /7:05/.test(row), `row shows session, start, duration, sets (${row.replace(/\n/g, ' | ')})`);
-  await p.locator('.frrow').first().click();
-  const det = await p.locator('.frdet').innerText();
-  ok(/Barbell Flat Bench Press/.test(det) && /80 kg × 8/.test(det) && /pin 5 × 15/.test(det) && /30 s/.test(det), 'details: names and sets in his units');
-  ok(/45 min/.test(await p.locator('.frrow').nth(1).innerText()), 'cardio session shows its minutes');
   ok(!errs.length, 'no page errors: ' + errs.join(' | '));
   await b.close();
   console.log(`${passes} passed, ${fails} failed`); process.exit(fails ? 1 : 0);
