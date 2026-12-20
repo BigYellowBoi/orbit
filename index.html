@@ -507,6 +507,7 @@ button.sn { border: 0; background: transparent; padding: 0; min-height: 44px; te
 .calg .cd b { font-size: 13px; font-weight: 500; font-family: var(--f-num); font-variant-numeric: tabular-nums; } .calg .cd i { width: 7px; height: 7px; border-radius: 50%; }
 .calg button.cd { background: var(--surface-2); color: var(--ink); cursor: pointer; } .calg .cd.now { border-color: var(--accent); } .calg .cd.fut { color: var(--ink-3); opacity: .5; }
 .calg button.cd.rest { background: transparent; border: 1px dashed var(--line-2); color: var(--ink-3); } .calg button.cd.rest.now { border: 1px solid var(--accent); } .calg .cd.rest i, .calk i.rest { background: transparent; box-shadow: inset 0 0 0 1.5px var(--ink-3); }
+.calg .cd.prest { border: 1px dashed var(--line-2); color: var(--ink-2); } .calg .cd.prest.now { border: 1px solid var(--accent); } .calg .cd.prest i, .calk i.prest { background: transparent; box-shadow: inset 0 0 0 1.5px var(--accent); }
 .calk { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; color: var(--ink-2); } .calk span { display: inline-flex; align-items: center; gap: 6px; } .calk i { width: 7px; height: 7px; border-radius: 50%; }
 .cal .ex-nav { display: flex; gap: 6px; }
 
@@ -1077,7 +1078,7 @@ function emptyData() { return { settings: defaultSettings(), w: {}, d: {}, v: 0 
 /* ============================================================
    STATE
    ============================================================ */
-const APP_VERSION = '1.135'; // from VERSION, filled in by tools/build.sh
+const APP_VERSION = '1.136'; // from VERSION, filled in by tools/build.sh
 const verNum = v => String(v).split('.').map(Number); // compare 1.10 > 1.9 properly
 const newerVer = (a, b) => { const x = verNum(a), y = verNum(b); for (let i = 0; i < Math.max(x.length, y.length); i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
 const STATE = emptyData();
@@ -3360,17 +3361,24 @@ function vHistory() {
 function heroCol(sid) { return `--sc:${sessCol(sid)}`; } // v1.112: session heroes take the session's colour (rotation pip, corner glow)
 const SESS_COL = { push1: '#ff4fd8', pull: '#2ccfc0', push2: '#ff9a2e', legs: '#eef0f4' }, SESS_PAL = ['#9f7aea', '#94a3b8'];
 function sessCol(id) { if (SESS_COL[id]) return SESS_COL[id]; const others = order().filter(x => !SESS_COL[x] && !isRestSlot(x)); return SESS_PAL[Math.max(0, others.indexOf(id)) % SESS_PAL.length]; }
+/* v1.136: the calendar can step ahead to the month of the last one-off planned rest day, and one month ahead when the rotation has a rest slot */
+function calMax() { const t = today(), mi = d => +d.slice(0, 4) * 12 + +d.slice(5, 7), rp = (S().restPlan || []).filter(d => d > t).sort();
+  return Math.min(12, Math.max(order().some(isRestSlot) ? 1 : 0, rp.length ? mi(rp[rp.length - 1]) - mi(t) : 0)); }
 function calendarHTML(ws) {
   const t = today(), [y, m] = t.split('-').map(Number), off = ui.calOff || 0, mm = ((m - 1 + off) % 12 + 12) % 12, yy = y + Math.floor((m - 1 + off) / 12);
   const first = `${yy}-${pad(mm + 1)}-01`, days = new Date(Date.UTC(yy, mm + 1, 0)).getUTCDate(), lead = dowMon(first), by = {};
   for (const w of ws) if (w.date.startsWith(first.slice(0, 7))) by[w.date] = w;
-  const o = order(), pc = sessCol, col = w => pc(w.s);
+  const o = order(), pc = sessCol, col = w => pc(w.s), last = `${first.slice(0, 8)}${pad(days)}`;
+  // v1.136: coming rest days (one-off planned rest and the rotation's rest slots), from upcoming() up to this month's end
+  const prest = new Set(last < t ? [] : upcoming(Math.min(400, Math.round((Date.parse(last) - Date.parse(t)) / 864e5) + 1)).filter(u => !u.done && (u.s === '_rest' || isRestSlot(u.s))).map(u => u.date));
   let cells = Array.from({ length: lead }, () => '<span></span>').join('');
   for (let i = 1; i <= days; i++) { const d = `${first.slice(0, 8)}${pad(i)}`, w = by[d];
-    cells += w ? `<button class="cd${d === t ? ' now' : ''}${w.rest ? ' rest' : ''}" data-act="openlog" data-d="${d}" title="${esc(sessName(w))}"><b>${i}</b><i${w.rest ? '' : ` style="background:${col(w)}"`}></i></button>` : `<span class="cd${d === t ? ' now' : ''}${d > t ? ' fut' : ''}"><b>${i}</b></span>`; }
+    cells += w ? `<button class="cd${d === t ? ' now' : ''}${w.rest ? ' rest' : ''}" data-act="openlog" data-d="${d}" title="${esc(sessName(w))}"><b>${i}</b><i${w.rest ? '' : ` style="background:${col(w)}"`}></i></button>`
+      : prest.has(d) ? `<span class="cd prest${d === t ? ' now' : ''}" title="Planned rest"><b>${i}</b><i></i></span>`
+      : `<span class="cd${d === t ? ' now' : ''}${d > t ? ' fut' : ''}"><b>${i}</b></span>`; }
   const name = new Date(Date.UTC(yy, mm, 1)).toLocaleDateString('en-AU', { timeZone: 'UTC', month: 'long', year: 'numeric' });
-  const legend = o.filter(id => !isRestSlot(id)).map(id => `<span><i style="background:${pc(id)}"></i>${esc(sessDef(id).name)}</span>`).join('') + (Object.values(by).some(w => w.rest) ? '<span><i class="rest"></i>Rest</span>' : '');
-  return `<section class="card cal"><div class="card-h"><h2>${esc(name)}</h2><div class="ex-nav"><button class="iconbtn sm" data-act="calmon" data-n="-1" aria-label="Previous month">‹</button><button class="iconbtn sm" data-act="calmon" data-n="1" aria-label="Next month" ${off >= 0 ? 'disabled' : ''}>›</button></div></div>
+  const legend = o.filter(id => !isRestSlot(id)).map(id => `<span><i style="background:${pc(id)}"></i>${esc(sessDef(id).name)}</span>`).join('') + (Object.values(by).some(w => w.rest) ? '<span><i class="rest"></i>Rest</span>' : '') + (prest.size ? '<span><i class="prest"></i>Planned rest</span>' : '');
+  return `<section class="card cal"><div class="card-h"><h2>${esc(name)}</h2><div class="ex-nav"><button class="iconbtn sm" data-act="calmon" data-n="-1" aria-label="Previous month">‹</button><button class="iconbtn sm" data-act="calmon" data-n="1" aria-label="Next month" ${off >= calMax() ? 'disabled' : ''}>›</button></div></div>
     <div class="calg">${['M', 'T', 'W', 'T', 'F', 'S', 'S'].map(d => `<span class="cdh">${d}</span>`).join('')}${cells}</div><div class="calk">${legend}</div></section>`;
 }
 
@@ -5073,7 +5081,7 @@ const ACT = {
   plantab: el => { ui.planTab = el.dataset.v; resetScroll(); render(true); },
   liftm: el => { ui.liftM = el.dataset.v; render(true); },
   liftsall: () => { ui.liftsAll = !ui.liftsAll; render(true); },
-  calmon: el => { ui.calOff = Math.min(0, (ui.calOff || 0) + +el.dataset.n); render(true); },
+  calmon: el => { ui.calOff = Math.min(calMax(), (ui.calOff || 0) + +el.dataset.n); render(true); },
   histsess: el => { ui.histS = el.dataset.v || ''; document.querySelectorAll('[data-act="histsess"]').forEach(b => b.classList.toggle('on', (b.dataset.v || '') === ui.histS)); filterHist(); },
   dayoff: el => { const n = +el.dataset.n; ui.dayOff = n === 0 ? 0 : Math.max(-365, Math.min(28, (ui.dayOff || 0) + n)); ui.restPick = null; resetScroll(); render(true); },
   nextset: () => {

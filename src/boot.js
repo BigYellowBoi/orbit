@@ -596,7 +596,7 @@ const ACT = {
   plantab: el => { ui.planTab = el.dataset.v; resetScroll(); render(true); },
   liftm: el => { ui.liftM = el.dataset.v; render(true); },
   liftsall: () => { ui.liftsAll = !ui.liftsAll; render(true); },
-  calmon: el => { ui.calOff = Math.min(0, (ui.calOff || 0) + +el.dataset.n); render(true); },
+  calmon: el => { ui.calOff = Math.min(calMax(), (ui.calOff || 0) + +el.dataset.n); render(true); },
   histsess: el => { ui.histS = el.dataset.v || ''; document.querySelectorAll('[data-act="histsess"]').forEach(b => b.classList.toggle('on', (b.dataset.v || '') === ui.histS)); filterHist(); },
   dayoff: el => { const n = +el.dataset.n; ui.dayOff = n === 0 ? 0 : Math.max(-365, Math.min(28, (ui.dayOff || 0) + n)); ui.restPick = null; resetScroll(); render(true); },
   nextset: () => {

@@ -466,17 +466,24 @@ function vHistory() {
 function heroCol(sid) { return `--sc:${sessCol(sid)}`; } // v1.112: session heroes take the session's colour (rotation pip, corner glow)
 const SESS_COL = { push1: '#ff4fd8', pull: '#2ccfc0', push2: '#ff9a2e', legs: '#eef0f4' }, SESS_PAL = ['#9f7aea', '#94a3b8'];
 function sessCol(id) { if (SESS_COL[id]) return SESS_COL[id]; const others = order().filter(x => !SESS_COL[x] && !isRestSlot(x)); return SESS_PAL[Math.max(0, others.indexOf(id)) % SESS_PAL.length]; }
+/* v1.136: the calendar can step ahead to the month of the last one-off planned rest day, and one month ahead when the rotation has a rest slot */
+function calMax() { const t = today(), mi = d => +d.slice(0, 4) * 12 + +d.slice(5, 7), rp = (S().restPlan || []).filter(d => d > t).sort();
+  return Math.min(12, Math.max(order().some(isRestSlot) ? 1 : 0, rp.length ? mi(rp[rp.length - 1]) - mi(t) : 0)); }
 function calendarHTML(ws) {
   const t = today(), [y, m] = t.split('-').map(Number), off = ui.calOff || 0, mm = ((m - 1 + off) % 12 + 12) % 12, yy = y + Math.floor((m - 1 + off) / 12);
   const first = `${yy}-${pad(mm + 1)}-01`, days = new Date(Date.UTC(yy, mm + 1, 0)).getUTCDate(), lead = dowMon(first), by = {};
   for (const w of ws) if (w.date.startsWith(first.slice(0, 7))) by[w.date] = w;
-  const o = order(), pc = sessCol, col = w => pc(w.s);
+  const o = order(), pc = sessCol, col = w => pc(w.s), last = `${first.slice(0, 8)}${pad(days)}`;
+  // v1.136: coming rest days (one-off planned rest and the rotation's rest slots), from upcoming() up to this month's end
+  const prest = new Set(last < t ? [] : upcoming(Math.min(400, Math.round((Date.parse(last) - Date.parse(t)) / 864e5) + 1)).filter(u => !u.done && (u.s === '_rest' || isRestSlot(u.s))).map(u => u.date));
   let cells = Array.from({ length: lead }, () => '<span></span>').join('');
   for (let i = 1; i <= days; i++) { const d = `${first.slice(0, 8)}${pad(i)}`, w = by[d];
-    cells += w ? `<button class="cd${d === t ? ' now' : ''}${w.rest ? ' rest' : ''}" data-act="openlog" data-d="${d}" title="${esc(sessName(w))}"><b>${i}</b><i${w.rest ? '' : ` style="background:${col(w)}"`}></i></button>` : `<span class="cd${d === t ? ' now' : ''}${d > t ? ' fut' : ''}"><b>${i}</b></span>`; }
+    cells += w ? `<button class="cd${d === t ? ' now' : ''}${w.rest ? ' rest' : ''}" data-act="openlog" data-d="${d}" title="${esc(sessName(w))}"><b>${i}</b><i${w.rest ? '' : ` style="background:${col(w)}"`}></i></button>`
+      : prest.has(d) ? `<span class="cd prest${d === t ? ' now' : ''}" title="Planned rest"><b>${i}</b><i></i></span>`
+      : `<span class="cd${d === t ? ' now' : ''}${d > t ? ' fut' : ''}"><b>${i}</b></span>`; }
   const name = new Date(Date.UTC(yy, mm, 1)).toLocaleDateString('en-AU', { timeZone: 'UTC', month: 'long', year: 'numeric' });
-  const legend = o.filter(id => !isRestSlot(id)).map(id => `<span><i style="background:${pc(id)}"></i>${esc(sessDef(id).name)}</span>`).join('') + (Object.values(by).some(w => w.rest) ? '<span><i class="rest"></i>Rest</span>' : '');
-  return `<section class="card cal"><div class="card-h"><h2>${esc(name)}</h2><div class="ex-nav"><button class="iconbtn sm" data-act="calmon" data-n="-1" aria-label="Previous month">‹</button><button class="iconbtn sm" data-act="calmon" data-n="1" aria-label="Next month" ${off >= 0 ? 'disabled' : ''}>›</button></div></div>
+  const legend = o.filter(id => !isRestSlot(id)).map(id => `<span><i style="background:${pc(id)}"></i>${esc(sessDef(id).name)}</span>`).join('') + (Object.values(by).some(w => w.rest) ? '<span><i class="rest"></i>Rest</span>' : '') + (prest.size ? '<span><i class="prest"></i>Planned rest</span>' : '');
+  return `<section class="card cal"><div class="card-h"><h2>${esc(name)}</h2><div class="ex-nav"><button class="iconbtn sm" data-act="calmon" data-n="-1" aria-label="Previous month">‹</button><button class="iconbtn sm" data-act="calmon" data-n="1" aria-label="Next month" ${off >= calMax() ? 'disabled' : ''}>›</button></div></div>
     <div class="calg">${['M', 'T', 'W', 'T', 'F', 'S', 'S'].map(d => `<span class="cdh">${d}</span>`).join('')}${cells}</div><div class="calk">${legend}</div></section>`;
 }
 
