@@ -115,7 +115,7 @@ Each run pulls today and yesterday, plus the day before at 12:00, 3:00, 6:00 and
 
 ## 7. Friend sync (optional)
 
-A friend who logs by chatting to Claude can send his workouts to Orbit, and ask Claude about yours.
+A friend who logs with Claude, by chatting or in an artifact of his own, can send his workouts to Orbit and ask Claude about yours.
 
 **You**
 1. Paste the latest `orbit-sync.js` into the Worker and **Deploy**.
@@ -123,9 +123,12 @@ A friend who logs by chatting to Claude can send his workouts to Orbit, and ask 
 3. Send him the key privately, with `https://orbit-sync.yourname.workers.dev/mcp`.
 
 **Your friend**
-1. On claude.ai: connectors page → **+ Add → Add custom connector**. Paste the address, choose **API key** as the sign-in method, send it as a **Bearer token**, and paste the key.
+1. On claude.ai: connectors page → **+ Add → Add custom connector**. Name it `Orbit`, paste the address, choose **API key** as the sign-in method, send it as a **Bearer token**, and paste the key.
 2. Add this to the instructions of the project he logs in: "Every time I log or correct a workout, also send the whole workout with log_workouts from the Orbit connector, and tell me if it fails."
-3. Once: "Send all my past workouts with log_workouts." Then allow the tools when Claude asks.
+3. If he logs by tapping in his own artifact, give his Claude [friend-app.md](friend-app.md): his page then sends each workout itself when he finishes it. His app's own workout format is accepted as it is, and new exercises or fields don't break it.
+4. Once: "Send all my past workouts with log_workouts." Then allow the tools when Claude asks.
+
+Start times use your `TZ_OFFSET`, so they're only right if he's in your time zone.
 
 His workouts land in `orbit/friend/workouts.json` and show in Orbit under History, beside Notes. He can read your last 60 days of sessions, exercises, sets and cardio; not body weight, recovery, food, injuries or notes. To cut him off, delete or change `FRIEND_KEY`.
 

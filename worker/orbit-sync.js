@@ -115,21 +115,28 @@ async function widgetData(env) {
    calls log_workouts after each log. Stateless MCP over HTTP, written out by hand because this file is pasted into
    Cloudflare without a build: one JSON-RPC message in, one JSON answer out, no sessions or streams.
    FRIEND_KEY opens only this route. What he sends is checked and trimmed here; what he can read is sessions, sets and cardio
-   (no body weight, recovery, food, injuries or notes). */
+   (no body weight, recovery, food, injuries or notes).
+   v1.143: his app's own workout objects are accepted as they are (appWorkout), so his page can send one itself. His app keeps
+   changing: unknown exercises get a readable name, unknown fields are ignored, and a workout that can't be read is reported
+   without holding up the others. */
 const FRIEND_FILE = 'orbit/friend/workouts.json', FRIEND_MAX = 1000;
 const MCP_VERS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const isDate = s => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s)) && new Date(s + 'T00:00:00Z').toISOString().slice(0, 10) === s;
 const isHm = s => typeof s === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(s);
 const N = (d, max) => ({ type: 'number', minimum: 0, maximum: max, description: d });
+const LOADS = { kg: null, kg_each_hand: 'each', added_to_body_weight: 'bw', pin: 'pin' }, PERS = ['side', 'leg', 'arm']; // LOADS: as sent → as stored in u
 const MCP_TOOLS = [
   { name: 'log_workouts', title: 'Send workouts to Louis',
-    description: 'Send the user\'s finished workouts to his friend Louis\'s Orbit app. Call it after every workout the user logs or corrects, with the whole workout. Sending the same date and name again replaces that workout, so it is safe to repeat. Up to 50 at once, for past workouts. Send only training: no body weight, food, health or personal notes.',
-    inputSchema: { type: 'object', required: ['workouts'], properties: { workouts: { type: 'array', minItems: 1, maxItems: 50, items: { type: 'object', required: ['date', 'name'], properties: {
-      date: { type: 'string', description: 'The day of the workout where the user is, YYYY-MM-DD' }, name: { type: 'string', maxLength: 60, description: 'Session name, e.g. Upper Push. Two sessions on one day need different names' },
+    description: 'Send the user\'s finished workouts to his friend Louis\'s Orbit app. Call it after every workout the user logs or corrects, with the whole workout. Sending the same date and name again replaces that workout, so it is safe to repeat. Up to 50 at once, for past workouts. Each workout is either in the form below, or an object exactly as the user\'s Recomp Logbook app stores or exports it (date, session, exercises with key, unit and sets): pass those unchanged except for leaving out notes, pain and injury fields. Send only training: no body weight, food, health or personal notes.',
+    inputSchema: { type: 'object', required: ['workouts'], properties: { workouts: { type: 'array', minItems: 1, maxItems: 50, items: { type: 'object', required: ['date'], properties: {
+      date: { type: 'string', description: 'The day of the workout where the user is, YYYY-MM-DD' }, name: { type: 'string', maxLength: 60, description: 'Session name, e.g. Upper Push. Needed unless this is an app object with session. Two sessions on one day need different names' },
+      session: { type: 'string', description: 'App objects only: the session code, e.g. A' },
       start: { type: 'string', description: 'Local start time, 24-hour HH:MM' }, duration_min: N('Length in minutes', 1440),
-      exercises: { type: 'array', maxItems: 40, items: { type: 'object', required: ['name', 'sets'], properties: { name: { type: 'string', maxLength: 80 },
+      exercises: { type: 'array', maxItems: 40, items: { type: 'object', required: ['sets'], properties: { name: { type: 'string', maxLength: 80, description: 'Needed unless this is an app object with key' },
+        load: { type: 'string', enum: Object.keys(LOADS), description: 'What weight_kg means: total kg (default), kg in each hand, kg added to body weight (negative for assistance), or a machine\'s pin number' },
+        per: { type: 'string', enum: PERS, description: 'When reps or meters are counted per side, leg or arm' },
         sets: { type: 'array', maxItems: 30, description: 'Working sets in order, no warm-ups', items: { type: 'object', properties: { weight_kg: { type: 'number', minimum: -500, maximum: 2000, description: 'Load in kg. Leave out for body weight' }, reps: N('Reps', 1000), seconds: N('For timed sets', 86400), meters: N('For carries', 100000) } } } } } },
-      cardio: { type: 'array', maxItems: 10, items: { type: 'object', required: ['name'], properties: { name: { type: 'string', maxLength: 60 }, minutes: N('Minutes', 1440), km: N('Distance in km', 1000) } } } } } } } },
+      cardio: { description: 'A list; an app object\'s own cardio object is fine too', anyOf: [{ type: 'array', maxItems: 10, items: { type: 'object', required: ['name'], properties: { name: { type: 'string', maxLength: 60 }, minutes: N('Minutes', 1440), km: N('Distance in km', 1000) } } }, { type: 'object' }] } } } } } },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false } },
   { name: 'delete_workout', title: 'Remove a sent workout', description: 'Remove one workout the user sent earlier, e.g. after it was logged on the wrong day. Use the exact date and name from list_sent_workouts.',
     inputSchema: { type: 'object', required: ['date', 'name'], properties: { date: { type: 'string' }, name: { type: 'string' } } }, annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false } },
@@ -139,19 +146,44 @@ const MCP_TOOLS = [
     inputSchema: { type: 'object', properties: { days: { type: 'integer', minimum: 1, maximum: 60, description: 'How far back, default 14' } } }, annotations: { readOnlyHint: true, openWorldHint: false } },
 ];
 class Bad extends Error { }
+class Skip extends Error { } // nothing wrong, just nothing to save
 const str1 = (v, n) => typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f\s]+/g, ' ').trim().slice(0, n) : '';
 const num1 = (v, lo, hi, what) => { if (v == null) return null; if (typeof v !== 'number' || !Number.isFinite(v) || v < lo || v > hi) throw new Bad(`${what} should be a number from ${lo} to ${hi}.`); return Math.round(v * 100) / 100; };
 const list1 = (v, max, what) => { if (v == null) return []; if (!Array.isArray(v) || v.length > max) throw new Bad(`${what} should be a list of at most ${max}.`); return v; };
 const wkKey = (d, n) => d + '|' + n.toLowerCase();
-function friendWorkout(w, env) { // one workout as sent → as stored: {d, n, t, min, ex:[{n, s:[{w,r,t,m}]}], c:[{n,min,km}]}
+/* His app's exercise keys and session codes, so Orbit shows names. One not listed here still works: my_new_lift → My New Lift.
+   Weights are per dumbbell for APP_EACH and added to body weight for APP_BW. */
+const APP_EX = { bench: 'Bench Press', ohp_db: 'Seated DB Overhead Press', ohp_seat_bb: 'Seated Barbell Overhead Press', ohp_stand: 'Standing Barbell Overhead Press', incline_db: 'Incline DB Press', incline_bb: 'Incline Barbell Press',
+  lat_raise: 'Cable Lateral Raise', pec_fly: 'Pec Deck / Cable Fly', oh_tri: 'Overhead Cable Tricep Extension', lh_fly: 'Low-to-High Cable Fly', pushdown: 'Tricep Pushdown', skull: 'Skull Crusher', ab_wheel: 'Ab Wheel Rollout', db_fly: 'DB Fly', cgbp: 'Close-Grip Bench Press',
+  w_plank: 'Weighted Plank', squat: 'Back Squat', rdl: 'Romanian Deadlift', db_rdl: 'DB Romanian Deadlift', lunge: 'Walking Lunges', seat_calf: 'Seated Calf Raise', knee_raise: 'Hanging Knee Raise', seat_curl: 'Seated Leg Curl', lying_curl: 'Lying Leg Curl', bss: 'Bulgarian Split Squat',
+  stand_calf: 'Standing Calf Raise', pull_through: 'Cable Pull-Through', hip_thrust: 'Barbell Hip Thrust', hack: 'Hack Squat', nordic: 'Nordic Hamstring Curl', pulldown: 'Lat Pulldown', row_v: 'Seated Cable Row (V-bar)', cs_row: 'Chest-Supported DB Row', db_curl: 'DB Curl', hammer: 'Hammer Curl',
+  pallof: 'Pallof Press', pullup: 'Pull-Up', row_wide: 'Seated Cable Row (wide)', sa_row: 'Single-Arm DB Row', ez_curl: 'EZ Bar Curl', hang_leg: 'Hanging Leg Raise', bb_row: 'Barbell Row', pullover: 'Cable Pullover', spider: 'Spider Curl', rev_curl: 'Reverse Curl', carry: 'Suitcase Carry',
+  floor_press: 'DB Floor Press', machine_chest: 'Machine Chest Press', landmine_press: 'Landmine Press', neutral_pulldown: 'Neutral-Grip Lat Pulldown', trap_bar: 'Trap Bar Deadlift', glute_bridge: 'Barbell Glute Bridge' };
+const APP_EACH = new Set(['ohp_db', 'incline_db', 'db_fly', 'db_rdl', 'lunge', 'bss', 'cs_row', 'db_curl', 'hammer', 'sa_row', 'spider', 'floor_press']), APP_BW = new Set(['pullup']);
+const APP_SESS = { A: 'Session A · Upper Push', B: 'Session B · Lower Body', C: 'Session C · Upper Pull + Core', COND: 'Conditioning', Z2: 'Zone 2 + Mobility', AR: 'Active recovery', WALK: 'Walk + Mobility', THR: 'Tempo / Threshold', EZS: 'Easy + Strides + Core', LONG: 'Long Easy', INT: 'Intervals' };
+const own = (o, k) => Object.hasOwn(o, k) ? o[k] : null;
+const tidyKey = k => { const t = str1(k, 80).replace(/[_-]+/g, ' ').trim(); return t.replace(/(^| )[a-z]/g, c => c.toUpperCase()); };
+const isApp = w => !!w && typeof w === 'object' && typeof w.session === 'string' && (!w.name || !!w.exercises?.some?.(e => e?.key) || (!!w.cardio && !Array.isArray(w.cardio)));
+function appWorkout(w, env) { // his app's stored workout → the form friendWorkout takes. Only ticked sets count; the rest are prefilled plans
+  if (w.done === false && w.date === todayLocal(env)) throw new Skip('not finished yet');
+  const amt = v => typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : null, at = amt(w.startedAt) && w.startedAt < 1e14 ? local(new Date(w.startedAt).toISOString(), null, env) : null, sec = amt(w.durationSec), c = w.cardio && !Array.isArray(w.cardio) ? w.cardio : {};
+  return { date: w.date, name: str1(w.name, 60) || own(APP_SESS, w.session) || tidyKey(w.session), start: at?.date === w.date ? at.hm : null, duration_min: sec && sec <= 86400 ? sec / 60 : null,
+    exercises: list1(w.exercises, 40, 'exercises').map(e => { const [unit, per] = String(e?.unit || 'reps').split('/'), k = str1(e?.key, 80);
+      return { name: str1(e?.name, 80) || own(APP_EX, k) || tidyKey(k), load: e?.u === 'pin' ? 'pin' : APP_BW.has(k) ? 'added_to_body_weight' : APP_EACH.has(k) ? 'kg_each_hand' : 'kg', per: PERS.includes(per) ? per : null,
+        sets: list1(e?.sets, 30, 'sets').filter(s => s?.done === true && amt(s.r)).map(s => ({ weight_kg: s.w || null, [unit === 'sec' ? 'seconds' : unit === 'm' ? 'meters' : 'reps']: s.r })) }; }).filter(e => e.sets.length), // s.t is when a set was ticked, not a length
+    cardio: Array.isArray(w.cardio) ? w.cardio : amt(c.min) || amt(c.dist) ? [{ name: c.intervals ? 'Intervals' : 'Cardio', minutes: amt(c.min), km: amt(c.dist) }] : [] };
+}
+function friendWorkout(w, env) { // one workout as sent → as stored: {d, n, t, min, ex:[{n, u, p, s:[{w,r,t,m}]}], c:[{n,min,km}]}; u each|bw|pin, p side|leg|arm
   if (!isDate(w?.date)) throw new Bad('Each workout needs a date as YYYY-MM-DD.');
   if (w.date > addDays(todayLocal(env), 1)) throw new Bad(`${w.date} is in the future.`);
   const n = str1(w.name, 60); if (!n) throw new Bad('Each workout needs a name.');
   if (w.start != null && !isHm(w.start)) throw new Bad('start should be HH:MM, 24-hour.');
   const ex = list1(w.exercises, 40, 'exercises').map(e => { const en = str1(e?.name, 80); if (!en) throw new Bad('Each exercise needs a name.');
-    return { n: en, s: list1(e.sets, 30, 'sets').map(s => clean({ w: num1(s?.weight_kg, -500, 2000, 'weight_kg'), r: num1(s?.reps, 0, 1000, 'reps'), t: num1(s?.seconds, 0, 86400, 'seconds'), m: num1(s?.meters, 0, 100000, 'meters') })).filter(s => s.r || s.t || s.m) }; }).filter(e => e.s.length);
+    if (e.load != null && !Object.hasOwn(LOADS, e.load)) throw new Bad(`load should be one of ${Object.keys(LOADS).join(', ')}.`);
+    if (e.per != null && !PERS.includes(e.per)) throw new Bad(`per should be one of ${PERS.join(', ')}.`);
+    return clean({ n: en, u: LOADS[e.load], p: e.per ?? null, s: list1(e.sets, 30, 'sets').map(s => clean({ w: num1(s?.weight_kg, -500, 2000, 'weight_kg'), r: num1(s?.reps, 0, 1000, 'reps'), t: num1(s?.seconds, 0, 86400, 'seconds'), m: num1(s?.meters, 0, 100000, 'meters') })).filter(s => s.r || s.t || s.m) }); }).filter(e => e.s.length);
   const c = list1(w.cardio, 10, 'cardio').map(x => { const cn = str1(x?.name, 60); if (!cn) throw new Bad('Each cardio entry needs a name.'); return clean({ n: cn, min: num1(x.minutes, 0, 1440, 'minutes'), km: num1(x.km, 0, 1000, 'km') }); });
-  if (!ex.length && !c.length) throw new Bad(`${w.date} ${n} has no sets or cardio, so nothing was saved.`);
+  if (!ex.length && !c.length) throw new Skip('no sets or cardio');
   return clean({ d: w.date, n, t: w.start ?? null, min: num1(w.duration_min, 0, 1440, 'duration_min'), ex, c });
 }
 async function friendFile(env, b, mutate, msg) { // read, change, write back; the same rules as writeMonth
@@ -190,9 +222,13 @@ const daysArg = (v, def, max) => { if (v == null) return def; if (!Number.isInte
 async function mcpCall(env, name, a) {
   const b = budget(20);
   if (name === 'log_workouts') {
-    const ws = list1(a.workouts, 50, 'workouts').map(w => friendWorkout(w, env)); if (!ws.length) throw new Bad('No workouts were given.');
+    const sent = list1(a.workouts, 50, 'workouts'), ws = [], skipped = [], bad = []; if (!sent.length) throw new Bad('No workouts were given.');
+    for (const w of sent) { const id = [str1(w?.date, 10) || 'no date', str1(w?.name ?? w?.session, 60)].join(' ').trim();
+      try { ws.push(friendWorkout(isApp(w) ? appWorkout(w, env) : w, env)); } catch (e) { if (e instanceof Skip) skipped.push(`${id} (${e.message})`); else if (e instanceof Bad) bad.push(`${id}: ${e.message}`); else throw e; } }
+    const rest = (skipped.length ? ` Skipped: ${skipped.join('; ')}.` : '') + (bad.length ? ` NOT saved, fix and send again: ${bad.join(' ')}` : '');
+    if (!ws.length) { if (bad.length) throw new Bad(rest.trim()); return 'Nothing to save.' + rest; }
     await friendFile(env, b, items => { for (const w of ws) items[wkKey(w.d, w.n)] = w; }, `Friend: ${ws.length} workout${ws.length === 1 ? '' : 's'}`);
-    return 'Saved to Louis\'s Orbit: ' + ws.map(w => `${w.d} ${w.n} (${w.ex.reduce((n, e) => n + e.s.length, 0)} sets${w.c.length ? ', cardio' : ''})`).join('; ');
+    return 'Saved to Louis\'s Orbit: ' + ws.map(w => `${w.d} ${w.n} (${w.ex.reduce((n, e) => n + e.s.length, 0)} sets${w.c.length ? ', cardio' : ''})`).join('; ') + '.' + rest;
   }
   if (name === 'delete_workout') {
     if (!isDate(a.date) || !str1(a.name, 60)) throw new Bad('Give the date (YYYY-MM-DD) and the name.');

@@ -2,7 +2,8 @@
    FRIEND SYNC (v1.142): a friend's workouts, read-only, under History.
    His Claude sends each workout to the sync helper (worker/ POST /mcp), which writes orbit/friend/workouts.json in
    orbit-data; gh.js pulls that file like any other. The app never writes it. Shown only once something has arrived.
-   File: {name, at, items: {"date|name": {d, n, t, min, ex: [{n, s: [{w, r, t, m}]}], c: [{n, min, km}]}}}
+   File: {name, at, items: {"date|name": {d, n, t, min, ex: [{n, u, p, s: [{w, r, t, m}]}], c: [{n, min, km}]}}}
+   u says what w is: each (kg per hand), bw (kg added to body weight), pin (machine pin); none = kg. p: reps per side, leg or arm (v1.143)
    ============================================================ */
 const FRIEND_KEY_LS = 'orbit-friend-v2';
 const Friend = {
@@ -16,10 +17,11 @@ const Friend = {
   list() { return Object.values(this.get()?.items || {}).filter(w => w && /^\d{4}-\d{2}-\d{2}$/.test(w.d)).sort((a, b) => a.d < b.d ? 1 : a.d > b.d ? -1 : String(b.t || '') < String(a.t || '') ? -1 : 1); },
   name() { return String(this.get()?.name || '').trim() || 'Friend'; },
 };
-function friendSet(s) {
-  if (s.t) return `${s.w ? fmt(s.w, 2) + ' kg × ' : ''}${fmt(s.t, 0)} s`;
-  if (s.m) return `${s.w ? fmt(s.w, 2) + ' kg × ' : ''}${fmt(s.m, 0)} m`;
-  return s.w == null ? `${fmt(s.r, 0)} reps` : `${fmt(s.w, 2)} kg × ${fmt(s.r, 0)}`;
+function friendSet(s, e = {}) {
+  const kg = s.w == null ? '' : `${fmt(s.w, 2)} kg`, per = e.p ? `/${e.p}` : '';
+  const load = e.u === 'bw' ? (s.w ? `BW ${s.w < 0 ? '−' : '+'} ${fmt(Math.abs(s.w), 2)} kg` : 'BW') : !kg ? '' : e.u === 'pin' ? `Pin ${fmt(s.w, 2)}` : e.u === 'each' ? `${kg} each` : kg;
+  const n = s.t ? `${fmt(s.t, 0)} s` : s.m ? `${fmt(s.m, 0)} m` : load ? fmt(s.r, 0) : `${fmt(s.r, 0)} reps`;
+  return (load ? load + ' × ' : '') + n + per;
 }
 function vFriend() { // History → his name: the same week groups and rows as Sessions; tap one for its sets
   const all = Friend.list(), n = ui.frAll ? all.length : Math.min(all.length, 30); let h = '', wk = null;
@@ -30,7 +32,7 @@ function vFriend() { // History → his name: the same week groups and rows as S
     const cardio = c.map(x => `${x.n}${x.min ? ` ${fmt(x.min, 0)} min` : ''}${x.km ? ` ${fmt(x.km, 2)} km` : ''}`);
     const meta = [sets ? `${sets} set${sets === 1 ? '' : 's'}` : '', w.min ? fmtDur(w.min * 60) : '', ...cardio].filter(Boolean).join(' · ');
     h += `<button class="hrow" data-act="friendopen" data-k="${esc(key)}" aria-expanded="${on}"><span class="hdate"><b>${esc(w.d.slice(8))}</b><small>${esc(fmtDow(w.d))}</small></span><span class="hmain"><b>${esc(w.n)}</b><small>${esc(meta)}</small></span><span></span></button>`;
-    if (on) h += `<section class="card flat">${ex.length ? `<ul class="exlist ro">${ex.map(e => `<li><span>${esc(e.n)}</span><span class="rx">${(e.s || []).map((x, i) => `<span class="rs"><i>${i + 1}</i><span>${esc(friendSet(x))}</span></span>`).join('')}</span></li>`).join('')}</ul>` : ''}${cardio.length ? `<p class="small dim">${esc(cardio.join(' · '))}</p>` : ''}</section>`;
+    if (on) h += `<section class="card flat">${ex.length ? `<ul class="exlist ro">${ex.map(e => `<li><span>${esc(e.n)}</span><span class="rx">${(e.s || []).map((x, i) => `<span class="rs"><i>${i + 1}</i><span>${esc(friendSet(x, e))}</span></span>`).join('')}</span></li>`).join('')}</ul>` : ''}${cardio.length ? `<p class="small dim">${esc(cardio.join(' · '))}</p>` : ''}</section>`;
   }
   if (wk) h += '</div>';
   if (all.length > 30) h += `<button class="link" data-act="friendall" style="align-self:flex-start">${ui.frAll ? 'Show the last 30' : `Show all ${all.length}`}</button>`;
