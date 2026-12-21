@@ -493,8 +493,9 @@ const ACT = {
   hsweek: el => { ui.hsOff = Math.max(0, (ui.hsOff || 0) + +el.dataset.d); render(true); }, // 1 = a week further back
   hstrend: el => { navOpen('trend', { m: el.dataset.m, d: today() }); ui.per = '6M'; render(true); }, // WHOOP's View trend: six months
   partial: el => { const d = el.dataset.date, v = el.dataset.v === '1', m = S().partial = S().partial || {}; if (m[d] === v) delete m[d]; else m[d] = v; saveSettings(); render(true); }, // tap the chosen answer again to clear it
-  restplan: () => { ui.restPlanOpen = !ui.restPlanOpen; ui.restPick = null; ui.restDraft = null; ui.restTo = null; render(true); },
+  restplan: () => { ui.restPlanOpen = !ui.restPlanOpen; ui.restPick = null; ui.restDraft = null; ui.restTo = null; ui.restRun = null; render(true); },
   restaddgo: () => { const v = $('#restadd')?.value || ui.restDraft, to = $('#restto')?.value || ui.restTo; ui.restDraft = null; ui.restTo = null; if (!v) return; if (to && to !== v) setRestRange(v, to, true); else setRest(v, true); },
+  restrun: el => { const a = el.dataset.from, b = el.dataset.to, r = ui.restRun; ui.restRun = r && r.a <= b && r.b >= a ? null : { a, b }; render(true); }, // v1.141: open a range to take single days out of it
   restoffr: el => el.dataset.from === el.dataset.to ? setRest(el.dataset.from, false) : setRestRange(el.dataset.from, el.dataset.to, false),
   picktoday: () => { ui.pickSess = 'today'; render(true); },
   setnext: el => { S().rotOverride = { id: el.dataset.id, from: today() }; if (S().sessSwap) delete S().sessSwap[today()]; ui.pickSess = null; saveSettings(); render(true); },
