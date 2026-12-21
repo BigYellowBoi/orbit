@@ -222,7 +222,7 @@ if (load().streak) {
   const E = load(), t = E.today();
   E.STATE.d[E.addDays(t, -1)] = { wt: 80 }; E.bump();
   ok(E.dayVal(t, 'tw') === 80, 'trend weight carries to today');
-  E.setNow(Date.now() + 864e5); const t2 = E.today();
+  E.setNow(Date.UTC(2026, 9, 14, 2)); const t2 = E.today(); // a day after load()'s fixed clock, not the real one
   ok(t2 !== t && E.dayVal(t2, 'tw') === 80, 'after midnight, with no data change, the trend still reaches the new day');
   const id = 'rdl', d = E.addDays(t, -1); E.STATE.w[d] = { date: d, s: 'legs', ex: [{ id, sets: [{ w: 100, r: 5, done: true }] }] }; E.bump();
   ok(E.maintenance(id).state === 'new', 'lift index sees new data after a save');

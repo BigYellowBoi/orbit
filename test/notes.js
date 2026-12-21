@@ -3,7 +3,7 @@ const { chromium } = require(process.env.PLAYWRIGHT || 'playwright');
   const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 }); const errs = [];
   p.on('pageerror', e => errs.push(e.message)); await p.route('https://fonts.**', r => r.abort());
   await p.goto('file://' + require('path').resolve(__dirname, '../dist/artifact.html'));
-  await p.evaluate(() => { const d = addDays(today(), -4); const w = newWorkout(d, 'pull'); w.ex.forEach(e => e.sets.forEach(s => { s.w = 40; s.r = 8; s.done = true; })); w.note = 'Grip went first on rows, use straps next time'; w.ex[0].note = 'T-bar: chest pad at notch 3'; STATE.w[d] = w; S().rotOverride = { id: 'pull', from: today() }; render(true); });
+  await p.evaluate(() => { const d = addDays(today(), -4); const w = newWorkout(d, 'pull'); w.ex.forEach(e => e.sets.forEach(s => { s.w = 40; s.r = 8; s.done = true; })); w.fin = true; w.note = 'Grip went first on rows, use straps next time'; w.ex[0].note = 'T-bar: chest pad at notch 3'; STATE.w[d] = w; S().rotOverride = { id: 'pull', from: today() }; render(true); });
   await p.click('[data-act="start"]');
   console.log('last note banner:', (await p.textContent('.lastnote')).replace(/\s+/g, ' '));
   console.log('ex last note:', await p.textContent('#ex0 .ex-lastnote'));

@@ -56,6 +56,8 @@ const ok = (c, msg) => { if (c) passes++; else { fails++; console.log('FAIL', ms
   // exercise editor: where the stated max was set
   await p.evaluate(() => { go('plan'); ui.planTab = 'exercises'; ui.editEx = 'spider'; render(true); });
   ok(!!(await p.$('#xe_bpos')), 'editor has the max position field');
+  await p.waitForTimeout(1500); // Chromium drops the click of a tap made too soon after the CDP drag above
+  await p.tap('#exlist details.xmore > summary'); await p.waitForSelector('#xe_br', { state: 'visible' }); // folded under More options since v1.137
   await p.fill('#xe_br', '8'); await p.fill('#xe_bw', '20'); await p.fill('#xe_bpos', '1'); await p.tap('[data-act="saveex"]');
   ok(await p.evaluate(() => S().ex.spider.bpos) === 1, 'saved: max set as exercise 1');
   ok(!errs.length, 'no page errors: ' + errs.join(' | '));

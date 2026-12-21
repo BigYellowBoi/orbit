@@ -252,6 +252,7 @@ console.log('fixed times');
 {
   const at = (hm, plusDays = 1) => Date.parse(addD(today, plusDays) + 'T' + hm + ':00Z') - 600 * 60000; // local (+10:00) time on a coming day
   const st0 = () => JSON.parse(kv.get('status'));
+  while (!JSON.parse(kv.get('status')).bf.done) await cron(); // finish the /backfill above first: its months add requests to the counts below, more of them later in the year
   let c = await cron(at('12:00')); ok(c > 4 && st0().lastSync === at('12:00'), '12:00: full sync at a fixed time');
   c = await cron(at('14:55')); ok(c <= 4 && st0().lastSync === at('12:00'), '14:55: no full sync, just today\'s look');
   c = await cron(at('15:00')); ok(c > 4 && st0().lastSync === at('15:00') && st0().fullSlot, `15:00: full sync (${c} requests), stamped exactly 15:00`);
