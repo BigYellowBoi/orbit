@@ -822,7 +822,7 @@ function exFields(id, x, p, all = false) { // the exercise form: p prefixes the 
     <label class="fl">Reps from<input class="in" id="${p}_lo" inputmode="numeric" value="${x.lo}"></label>
     <label class="fl">Reps to<input class="in" id="${p}_hi" inputmode="numeric" value="${x.hi}"></label>
     <label class="fl">Sets<input class="in" id="${p}_sets" inputmode="numeric" value="${x.sets ?? ''}" placeholder="2"></label>
-  </div><details class="more xmore" data-xmore="${id}"${all || ui.exMoreOpen === id ? ' open' : ''}><summary>More options${(n => n ? ` <span class="muted">· ${n} filled</span>` : '')([x.base?.r, x.bpos, x.inc, x.rir != null, x.bwf, x.note].filter(Boolean).length)}</summary><div class="fields">
+  </div><details class="more xmore" data-xmore="${id}"${all || ui.exMoreOpen === id ? ' open' : ''}><summary><span class="xm-more">More options</span><span class="xm-less">Less options</span>${(n => n ? ` <span class="muted">· ${n} filled</span>` : '')([x.base?.r, x.bpos, x.inc, x.rir != null, x.bwf, x.note].filter(Boolean).length)}</summary><div class="fields">
     <label class="fl"><span class="maxlab">Max ${maxLab(x.u)}</span><input class="in" id="${p}_bw" inputmode="decimal" value="${x.base?.w ?? ''}" placeholder="optional"></label>
     <label class="fl">Max reps<input class="in" id="${p}_br" inputmode="numeric" value="${x.base?.r ?? ''}" placeholder="optional"></label>
     <label class="fl full">Max set as exercise no.<input class="in" id="${p}_bpos" inputmode="numeric" value="${x.bpos ?? ''}" placeholder="blank = in your usual order"></label>

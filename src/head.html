@@ -917,6 +917,7 @@ details.xmore { margin-top: 12px; }
 details.xmore > summary { min-height: var(--h-md); font-size: 15px; gap: 4px; }
 details.xmore > summary .muted { color: var(--ink-3); font-weight: 500; }
 details.xmore > .fields { margin-top: 8px; }
+details.xmore[open] > summary .xm-more, details.xmore:not([open]) > summary .xm-less { display: none; } /* v1.139: the label says what a tap does: Less options while open */
 /* Motion stops under Reduce Motion (the ring scroll effect is driven by scroll, not time, so it stays) */
 @media (prefers-reduced-motion: reduce) {
   *:not(.rfx, .rfx *), *:not(.rfx, .rfx *)::before, *:not(.rfx, .rfx *)::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
