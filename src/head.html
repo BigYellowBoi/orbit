@@ -891,6 +891,7 @@ body:has(#updp) .fab { bottom: calc(var(--tabh) + max(8px, calc(env(safe-area-in
 .chips.one .pill.good::before { background: var(--good); } .chips.one .pill.warn::before { background: var(--warn); }
 /* Tab titles live in the header (#hday); the page row keeps only its controls */
 .page-h.ctl { justify-content: space-between; align-items: center; flex-wrap: nowrap; }
+.page-h.ctl .segname { max-width: 80px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } /* v1.142: a friend's name keeps the row on one line */
 /* Rearranging a log: every card shows only its header line while a drag is on (v1.133) */
 .exs.reo-shut > .ex:not(.shut) > :not(.ex-h) { display: none; }
 /* Popup (v1.137/1.138, + Exercise): the whole exercise form, centred above the keyboard, body scrolls; Cancel bottom left, Add bottom right */

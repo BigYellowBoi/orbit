@@ -937,6 +937,7 @@ body:has(#updp) .fab { bottom: calc(var(--tabh) + max(8px, calc(env(safe-area-in
 .chips.one .pill.good::before { background: var(--good); } .chips.one .pill.warn::before { background: var(--warn); }
 /* Tab titles live in the header (#hday); the page row keeps only its controls */
 .page-h.ctl { justify-content: space-between; align-items: center; flex-wrap: nowrap; }
+.page-h.ctl .segname { max-width: 80px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } /* v1.142: a friend's name keeps the row on one line */
 /* Rearranging a log: every card shows only its header line while a drag is on (v1.133) */
 .exs.reo-shut > .ex:not(.shut) > :not(.ex-h) { display: none; }
 /* Popup (v1.137/1.138, + Exercise): the whole exercise form, centred above the keyboard, body scrolls; Cancel bottom left, Add bottom right */
@@ -1111,7 +1112,7 @@ function emptyData() { return { settings: defaultSettings(), w: {}, d: {}, v: 0 
 /* ============================================================
    STATE
    ============================================================ */
-const APP_VERSION = '1.141'; // from VERSION, filled in by tools/build.sh
+const APP_VERSION = '1.142'; // from VERSION, filled in by tools/build.sh
 const verNum = v => String(v).split('.').map(Number); // compare 1.10 > 1.9 properly
 const newerVer = (a, b) => { const x = verNum(a), y = verNum(b); for (let i = 0; i < Math.max(x.length, y.length); i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
 const STATE = emptyData();
@@ -2927,6 +2928,44 @@ function vNotes() {
   return h;
 }
 /* ============================================================
+   FRIEND SYNC (v1.142): a friend's workouts, read-only, under History.
+   His Claude sends each workout to the sync helper (worker/ POST /mcp), which writes orbit/friend/workouts.json in
+   orbit-data; gh.js pulls that file like any other. The app never writes it. Shown only once something has arrived.
+   File: {name, at, items: {"date|name": {d, n, t, min, ex: [{n, s: [{w, r, t, m}]}], c: [{n, min, km}]}}}
+   ============================================================ */
+const FRIEND_KEY_LS = 'orbit-friend-v2';
+const Friend = {
+  data: undefined,
+  get() { if (this.data === undefined) { try { this.data = JSON.parse(localStorage.getItem(FRIEND_KEY_LS) || 'null'); } catch (e) { this.data = null; } } return this.data; },
+  set(o) { // from a pull; true when it changed
+    const next = o && o.items && typeof o.items === 'object' ? o : null; if (JSON.stringify(next) === JSON.stringify(this.get())) return false;
+    this.data = next; try { if (next) localStorage.setItem(FRIEND_KEY_LS, JSON.stringify(next)); else localStorage.removeItem(FRIEND_KEY_LS); } catch (e) { }
+    return true;
+  },
+  list() { return Object.values(this.get()?.items || {}).filter(w => w && /^\d{4}-\d{2}-\d{2}$/.test(w.d)).sort((a, b) => a.d < b.d ? 1 : a.d > b.d ? -1 : String(b.t || '') < String(a.t || '') ? -1 : 1); },
+  name() { return String(this.get()?.name || '').trim() || 'Friend'; },
+};
+function friendSet(s) {
+  if (s.t) return `${s.w ? fmt(s.w, 2) + ' kg × ' : ''}${fmt(s.t, 0)} s`;
+  if (s.m) return `${s.w ? fmt(s.w, 2) + ' kg × ' : ''}${fmt(s.m, 0)} m`;
+  return s.w == null ? `${fmt(s.r, 0)} reps` : `${fmt(s.w, 2)} kg × ${fmt(s.r, 0)}`;
+}
+function vFriend() { // History → his name: the same week groups and rows as Sessions; tap one for its sets
+  const all = Friend.list(), n = ui.frAll ? all.length : Math.min(all.length, 30); let h = '', wk = null;
+  for (const w of all.slice(0, n)) {
+    const s = weekStart(w.d);
+    if (s !== wk) { if (wk) h += '</div>'; wk = s; const inW = all.filter(x => weekStart(x.d) === s).length; h += `<div class="sec-h"><span class="eyebrow">Week of ${esc(fmtDate(s))}</span><span class="xs muted">${inW} session${inW === 1 ? '' : 's'}</span></div><div class="hist">`; }
+    const key = w.d + '|' + w.n, on = ui.frOpen === key, ex = Array.isArray(w.ex) ? w.ex : [], c = Array.isArray(w.c) ? w.c : [], sets = sum(ex.map(e => (e.s || []).length));
+    const cardio = c.map(x => `${x.n}${x.min ? ` ${fmt(x.min, 0)} min` : ''}${x.km ? ` ${fmt(x.km, 2)} km` : ''}`);
+    const meta = [sets ? `${sets} set${sets === 1 ? '' : 's'}` : '', w.min ? fmtDur(w.min * 60) : '', ...cardio].filter(Boolean).join(' · ');
+    h += `<button class="hrow" data-act="friendopen" data-k="${esc(key)}" aria-expanded="${on}"><span class="hdate"><b>${esc(w.d.slice(8))}</b><small>${esc(fmtDow(w.d))}</small></span><span class="hmain"><b>${esc(w.n)}</b><small>${esc(meta)}</small></span><span></span></button>`;
+    if (on) h += `<section class="card flat">${ex.length ? `<ul class="exlist ro">${ex.map(e => `<li><span>${esc(e.n)}</span><span class="rx">${(e.s || []).map((x, i) => `<span class="rs"><i>${i + 1}</i><span>${esc(friendSet(x))}</span></span>`).join('')}</span></li>`).join('')}</ul>` : ''}${cardio.length ? `<p class="small dim">${esc(cardio.join(' · '))}</p>` : ''}</section>`;
+  }
+  if (wk) h += '</div>';
+  if (all.length > 30) h += `<button class="link" data-act="friendall" style="align-self:flex-start">${ui.frAll ? 'Show the last 30' : `Show all ${all.length}`}</button>`;
+  return h;
+}
+/* ============================================================
    VIEWS
    ============================================================ */
 const ordinal = n => n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
@@ -3367,9 +3406,11 @@ function cardioCard(w) {
 /* ---------- History ---------- */
 function vHistory() {
   const ws = workoutsSorted().reverse().filter(w => !emptyW(w) && isFin(w)), nNotes = noteEntries().length;
+  const fr = Friend.list().length; if (ui.hist === 'friend' && !fr) ui.hist = 'sessions'; // v1.142: his segment shows only once workouts have arrived
   let h = `<div class="page-h ctl"><button class="link" data-act="pastlog">+ Log a past day</button>
-    <div class="seg" role="group" aria-label="View"><button class="${ui.hist !== 'notes' ? 'on' : ''}" aria-pressed="${!!(ui.hist !== 'notes')}" data-act="histview" data-v="sessions">Sessions</button><button class="${ui.hist === 'notes' ? 'on' : ''}" aria-pressed="${!!(ui.hist === 'notes')}" data-act="histview" data-v="notes">Notes${nNotes ? ` ${nNotes}` : ''}</button></div></div>`;
+    <div class="seg" role="group" aria-label="View"><button class="${ui.hist !== 'notes' && ui.hist !== 'friend' ? 'on' : ''}" aria-pressed="${ui.hist !== 'notes' && ui.hist !== 'friend'}" data-act="histview" data-v="sessions">Sessions</button><button class="${ui.hist === 'notes' ? 'on' : ''}" aria-pressed="${!!(ui.hist === 'notes')}" data-act="histview" data-v="notes">Notes${nNotes && !fr ? ` ${nNotes}` : ''}</button>${fr ? `<button class="segname ${ui.hist === 'friend' ? 'on' : ''}" aria-pressed="${ui.hist === 'friend'}" data-act="histview" data-v="friend">${esc(Friend.name())}</button>` : ''}</div></div>`;
   if (ui.hist === 'notes') return h + vNotes();
+  if (ui.hist === 'friend') return h + vFriend();
   if (!ws.length) return h + `<section class="card"><p class="dim">Sessions you log appear here, grouped by week. Tap one to open or edit it.</p></section>`;
   h += calendarHTML(ws);
   // search and session filter, applied in place (filterHist in boot.js) so the keyboard stays up
@@ -4703,7 +4744,7 @@ function restoreBackup(o) {
 }
 async function resetAll() {
   const months = { wk: new Set([...Object.keys(STATE.w).map(k => k.slice(0, 7)), ...Object.keys(Cloud.cloud.wk)]), dy: new Set([...Object.keys(STATE.d).map(k => k.slice(0, 7)), ...Object.keys(Cloud.cloud.dy)]) };
-  if (window.GH_SYNC) for (const p in GH.meta.known) { const o = GH.parse(p); if (o && o.kind !== 'settings') months[o.kind].add(o.ym); }
+  if (window.GH_SYNC) for (const p in GH.meta.known) { const o = GH.parse(p); if (o && months[o.kind]) months[o.kind].add(o.ym); }
   const fresh = emptyData(); STATE.settings = fresh.settings; STATE.w = {}; STATE.d = {};
   try { localStorage.removeItem(LS_KEY); } catch (e) { }
   saveSettings(); for (const k of ['wk', 'dy']) saveMonths(k, months[k], true);
@@ -5146,6 +5187,8 @@ const ACT = {
     if (ui.tab === 'today') { if (w) { w.fin = true; saveW(w.date); } ui.editToday = false; ui.justDone = true; resetScroll(); render(true); } else go('history');
   },
   volg: el => { const g = el.dataset.g || null; ui.volG = g && ui.volG !== g ? g : null; render(true); if (ui.volG) reveal('[data-card="volsrc"]'); }, // a Volume bar opens its breakdown; tapped again, or All muscles, shows every muscle (v1.67)
+  friendopen: el => { ui.frOpen = ui.frOpen === el.dataset.k ? null : el.dataset.k; render(true); },
+  friendall: () => { ui.frAll = !ui.frAll; render(true); },
   histview: el => { ui.hist = el.dataset.v; ui.noteEdit = null; render(true); },
   notefilter: el => { ui.noteG = el.dataset.v; ui.noteEdit = null; render(true); },
   notenew: () => { ui.noteNew = !ui.noteNew; render(true); },
@@ -5656,13 +5699,14 @@ document.addEventListener('keydown', ev => {
    GITHUB SYNC (GitHub Pages build only)
    Data lives in a private repo the owner controls:
      orbit/settings.json, orbit/wk/YYYY-MM.json, orbit/dy/YYYY-MM.json
+     orbit/friend/workouts.json (v1.142: written by the sync helper, only ever read here)
    Each sync: read the branch head; if it moved, fetch only changed files and merge
    them in (dates edited here and not yet pushed win); then commit everything
    edited here as one commit. A rejected ref update means another device pushed
    first, so pull again and retry. The token is kept in this browser only.
    ============================================================ */
 window.GH_SYNC = true;
-const GH_CFG = 'orbit-gh-cfg', GH_META = 'orbit-gh-meta', GH_API = 'https://api.github.com';
+const FRIEND_PATH = 'orbit/friend/workouts.json', GH_CFG = 'orbit-gh-cfg', GH_META = 'orbit-gh-meta', GH_API = 'https://api.github.com';
 /* Three-way merge of settings (v1.49). b is what both sides started from (NOBASE when unknown: then a union).
    A side that didn't change a value takes the other's; objects merge key by key, so an exercise added on one device and
    a setting changed on another both survive. A value changed on both sides: this device wins; an edit beats a delete. */
@@ -5683,6 +5727,7 @@ const GH = {
     try { this.cfg = JSON.parse(localStorage.getItem(GH_CFG) || 'null'); } catch (e) { this.cfg = null; }
     try { this.meta = JSON.parse(localStorage.getItem(GH_META) || 'null'); } catch (e) { this.meta = null; }
     if (!this.meta || !this.cfg || this.meta.repo !== this.repoKey()) this.meta = this.freshMeta();
+    if (this.meta.known[FRIEND_PATH] && !Friend.get()) { delete this.meta.known[FRIEND_PATH]; this.meta.head = null; } // its local copy is gone (storage full or cleared): read it again
   },
   repoKey() { return this.cfg ? `${this.cfg.owner}/${this.cfg.repo}`.toLowerCase() : ''; },
   freshMeta() { return { repo: this.repoKey(), head: null, tree: null, known: {}, dirty: {}, first: true, at: null }; },
@@ -5691,8 +5736,8 @@ const GH = {
 
   /* ---------- paths ---------- */
   path(kind, ym) { return kind === 'settings' ? 'orbit/settings.json' : `orbit/${kind}/${ym}.json`; },
-  parse(p) { const m = /^orbit\/(wk|dy)\/(\d{4}-\d{2})\.json$/.exec(p); return m ? { kind: m[1], ym: m[2] } : p === 'orbit/settings.json' ? { kind: 'settings' } : null; },
-  content(p) { const o = this.parse(p); if (!o) return null; if (o.kind === 'settings') return JSON.stringify(STATE.settings); const it = monthItems(o.kind, o.ym); return Object.keys(it).length ? JSON.stringify({ items: it }) : null; },
+  parse(p) { const m = /^orbit\/(wk|dy)\/(\d{4}-\d{2})\.json$/.exec(p); return m ? { kind: m[1], ym: m[2] } : p === 'orbit/settings.json' ? { kind: 'settings' } : p === FRIEND_PATH ? { kind: 'friend' } : null; },
+  content(p) { const o = this.parse(p); if (!o || o.kind === 'friend') return null; if (o.kind === 'settings') return JSON.stringify(STATE.settings); const it = monthItems(o.kind, o.ym); return Object.keys(it).length ? JSON.stringify({ items: it }) : null; },
 
   /* ---------- local edits ---------- */
   changed(kind, key, whole) {
@@ -5771,6 +5816,7 @@ const GH = {
   },
   merge(p, o) {
     const info = this.parse(p), dirty = this.meta.dirty[p], first = this.meta.first;
+    if (info.kind === 'friend') return Friend.set(o);
     if (info.kind === 'settings') {
       if (dirty && !first) { // edited on both sides: merge field by field against the last synced version (v1.49; was whole-file, this device wins, which dropped an exercise added elsewhere)
         const b = this.baseSet === NOBASE ? NOBASE : migrateSettings(this.baseSet), next = merge3(b, STATE.settings, migrateSettings(o));
@@ -5794,6 +5840,7 @@ const GH = {
   },
   removeRemote(p) {
     const info = this.parse(p); if (!info || info.kind === 'settings' || this.meta.dirty[p]) return false;
+    if (info.kind === 'friend') return Friend.set(null);
     const tgt = STATE[KIND[info.kind]]; let ch = false;
     for (const k in monthItems(info.kind, info.ym)) { delete tgt[k]; ch = true; }
     return ch;

@@ -2,13 +2,14 @@
    GITHUB SYNC (GitHub Pages build only)
    Data lives in a private repo the owner controls:
      orbit/settings.json, orbit/wk/YYYY-MM.json, orbit/dy/YYYY-MM.json
+     orbit/friend/workouts.json (v1.142: written by the sync helper, only ever read here)
    Each sync: read the branch head; if it moved, fetch only changed files and merge
    them in (dates edited here and not yet pushed win); then commit everything
    edited here as one commit. A rejected ref update means another device pushed
    first, so pull again and retry. The token is kept in this browser only.
    ============================================================ */
 window.GH_SYNC = true;
-const GH_CFG = 'orbit-gh-cfg', GH_META = 'orbit-gh-meta', GH_API = 'https://api.github.com';
+const FRIEND_PATH = 'orbit/friend/workouts.json', GH_CFG = 'orbit-gh-cfg', GH_META = 'orbit-gh-meta', GH_API = 'https://api.github.com';
 /* Three-way merge of settings (v1.49). b is what both sides started from (NOBASE when unknown: then a union).
    A side that didn't change a value takes the other's; objects merge key by key, so an exercise added on one device and
    a setting changed on another both survive. A value changed on both sides: this device wins; an edit beats a delete. */
@@ -29,6 +30,7 @@ const GH = {
     try { this.cfg = JSON.parse(localStorage.getItem(GH_CFG) || 'null'); } catch (e) { this.cfg = null; }
     try { this.meta = JSON.parse(localStorage.getItem(GH_META) || 'null'); } catch (e) { this.meta = null; }
     if (!this.meta || !this.cfg || this.meta.repo !== this.repoKey()) this.meta = this.freshMeta();
+    if (this.meta.known[FRIEND_PATH] && !Friend.get()) { delete this.meta.known[FRIEND_PATH]; this.meta.head = null; } // its local copy is gone (storage full or cleared): read it again
   },
   repoKey() { return this.cfg ? `${this.cfg.owner}/${this.cfg.repo}`.toLowerCase() : ''; },
   freshMeta() { return { repo: this.repoKey(), head: null, tree: null, known: {}, dirty: {}, first: true, at: null }; },
@@ -37,8 +39,8 @@ const GH = {
 
   /* ---------- paths ---------- */
   path(kind, ym) { return kind === 'settings' ? 'orbit/settings.json' : `orbit/${kind}/${ym}.json`; },
-  parse(p) { const m = /^orbit\/(wk|dy)\/(\d{4}-\d{2})\.json$/.exec(p); return m ? { kind: m[1], ym: m[2] } : p === 'orbit/settings.json' ? { kind: 'settings' } : null; },
-  content(p) { const o = this.parse(p); if (!o) return null; if (o.kind === 'settings') return JSON.stringify(STATE.settings); const it = monthItems(o.kind, o.ym); return Object.keys(it).length ? JSON.stringify({ items: it }) : null; },
+  parse(p) { const m = /^orbit\/(wk|dy)\/(\d{4}-\d{2})\.json$/.exec(p); return m ? { kind: m[1], ym: m[2] } : p === 'orbit/settings.json' ? { kind: 'settings' } : p === FRIEND_PATH ? { kind: 'friend' } : null; },
+  content(p) { const o = this.parse(p); if (!o || o.kind === 'friend') return null; if (o.kind === 'settings') return JSON.stringify(STATE.settings); const it = monthItems(o.kind, o.ym); return Object.keys(it).length ? JSON.stringify({ items: it }) : null; },
 
   /* ---------- local edits ---------- */
   changed(kind, key, whole) {
@@ -117,6 +119,7 @@ const GH = {
   },
   merge(p, o) {
     const info = this.parse(p), dirty = this.meta.dirty[p], first = this.meta.first;
+    if (info.kind === 'friend') return Friend.set(o);
     if (info.kind === 'settings') {
       if (dirty && !first) { // edited on both sides: merge field by field against the last synced version (v1.49; was whole-file, this device wins, which dropped an exercise added elsewhere)
         const b = this.baseSet === NOBASE ? NOBASE : migrateSettings(this.baseSet), next = merge3(b, STATE.settings, migrateSettings(o));
@@ -140,6 +143,7 @@ const GH = {
   },
   removeRemote(p) {
     const info = this.parse(p); if (!info || info.kind === 'settings' || this.meta.dirty[p]) return false;
+    if (info.kind === 'friend') return Friend.set(null);
     const tgt = STATE[KIND[info.kind]]; let ch = false;
     for (const k in monthItems(info.kind, info.ym)) { delete tgt[k]; ch = true; }
     return ch;

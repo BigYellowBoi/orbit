@@ -174,7 +174,7 @@ function restoreBackup(o) {
 }
 async function resetAll() {
   const months = { wk: new Set([...Object.keys(STATE.w).map(k => k.slice(0, 7)), ...Object.keys(Cloud.cloud.wk)]), dy: new Set([...Object.keys(STATE.d).map(k => k.slice(0, 7)), ...Object.keys(Cloud.cloud.dy)]) };
-  if (window.GH_SYNC) for (const p in GH.meta.known) { const o = GH.parse(p); if (o && o.kind !== 'settings') months[o.kind].add(o.ym); }
+  if (window.GH_SYNC) for (const p in GH.meta.known) { const o = GH.parse(p); if (o && months[o.kind]) months[o.kind].add(o.ym); }
   const fresh = emptyData(); STATE.settings = fresh.settings; STATE.w = {}; STATE.d = {};
   try { localStorage.removeItem(LS_KEY); } catch (e) { }
   saveSettings(); for (const k of ['wk', 'dy']) saveMonths(k, months[k], true);
@@ -617,6 +617,8 @@ const ACT = {
     if (ui.tab === 'today') { if (w) { w.fin = true; saveW(w.date); } ui.editToday = false; ui.justDone = true; resetScroll(); render(true); } else go('history');
   },
   volg: el => { const g = el.dataset.g || null; ui.volG = g && ui.volG !== g ? g : null; render(true); if (ui.volG) reveal('[data-card="volsrc"]'); }, // a Volume bar opens its breakdown; tapped again, or All muscles, shows every muscle (v1.67)
+  friendopen: el => { ui.frOpen = ui.frOpen === el.dataset.k ? null : el.dataset.k; render(true); },
+  friendall: () => { ui.frAll = !ui.frAll; render(true); },
   histview: el => { ui.hist = el.dataset.v; ui.noteEdit = null; render(true); },
   notefilter: el => { ui.noteG = el.dataset.v; ui.noteEdit = null; render(true); },
   notenew: () => { ui.noteNew = !ui.noteNew; render(true); },

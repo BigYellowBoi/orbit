@@ -26,5 +26,5 @@ ok(!bad.length, 'off-scale or off-system values:\n  ' + bad.join('\n  '));
 ok(/prefers-reduced-motion: reduce\)\s*\{\s*\*:not/.test(css), 'Reduce Motion stops every animation');
 const js = ['views', 'boot', 'whoop', 'hspan', 'notes', 'gh'].map(f => readFileSync(new URL(`../src/${f}.js`, import.meta.url), 'utf8')).join('\n');
 ok(!/class="page-h"><div><div class="eyebrow">/.test(js), 'no big page titles: tab titles live in the header');
-ok(!/frFetch|vFriends|'friends'/.test(js), 'Friends is gone');
+ok(!/frFetch|vFriends|'friends'/.test(js), 'the old Friends screen stays gone (v1.142 friend sync lives in History)');
 console.log(`${passes} passed, ${fails} failed`); process.exit(fails ? 1 : 0);

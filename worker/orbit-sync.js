@@ -16,6 +16,8 @@
      POST /push/subscribe?key=…, /push/unsubscribe?key=…, /push/test?key=…   this phone's subscription; /push/resubscribe (old endpoint)
      GET  /widget?key=…     today's numbers for the home screen widget (tools/orbit-widget.js in Scriptable): recovery,
                             strain, HRV, calories, the Orbit streak, the rotation mark and Garmin Body Battery; read from orbit-data, cached 2 min
+     POST /mcp              v1.142 friend sync: a Claude connector (MCP) a friend adds to his own Claude, with FRIEND_KEY as a Bearer token.
+                            It can send his workouts (orbit/friend/workouts.json) and read the owner's sessions; nothing else
    WHOOP notification (webhook): sync the last 3 days straight away.
    Cron (every 5 min): sync the last 3 days at fixed local times (00:00, 03:00 … 21:00) or if a notification sync failed; otherwise refresh today's
    steps and strain (WHOOP has no webhook for those), and fill in history a month or two at a time.
@@ -29,6 +31,7 @@
      Variables: WHOOP_CLIENT_ID, GH_REPO (e.g. BigYellowBoi/orbit-data), optional GH_BRANCH (main),
                 TZ_OFFSET (+10:00), BACKFILL_FROM (2024-11)
      Secrets:   WHOOP_CLIENT_SECRET, GH_TOKEN (fine-grained, orbit-data only, Contents read/write), SYNC_KEY
+                FRIEND_KEY (optional: turns on /mcp; give it to the friend, never SYNC_KEY). Variable FRIEND_NAME: his name in Orbit
      KV binding: ORBIT_KV
    The free plan allows 50 outside requests per run, so every run counts its requests and stops early.
    ============================================================ */
@@ -58,6 +61,7 @@ export default {
       if (url.pathname === '/widget' && req.method === 'GET') { if (!authed) return text('Forbidden', 403); return json(await widgetData(env)); }
       if (url.pathname.startsWith('/push/')) return pushRoute(env, req, url, authed);
       if (url.pathname === '/garmin' && req.method === 'GET') { if (!authed) return text('Forbidden', 403); return json(await garminRun(env, { force: true })); }
+      if (url.pathname === '/mcp') return mcpRoute(env, req);
       return text('Not found', 404);
     } catch (e) { return text('Error: ' + (e.message || e), 500); }
   },
@@ -104,6 +108,123 @@ async function widgetData(env) {
   const v = { d: t, rec: d.rec ?? null, str: d.str ?? null, hrv: d.hrv != null ? Math.round(d.hrv) : null, kb: d.kb ?? null, streak: n,
     rot: wg && wg.n > 0 ? { k: wg.k, n: wg.n } : null, bb: bb?.v ?? null, bbAt: bb?.at ?? null, at: Date.now() };
   widgetMemo = { t: Date.now(), v }; return v;
+}
+
+/* ---------- friend sync (v1.142): a Claude connector ----------
+   A friend logs by chatting to his own Claude. He adds <helper>/mcp as a custom connector with FRIEND_KEY, and his Claude
+   calls log_workouts after each log. Stateless MCP over HTTP, written out by hand because this file is pasted into
+   Cloudflare without a build: one JSON-RPC message in, one JSON answer out, no sessions or streams.
+   FRIEND_KEY opens only this route. What he sends is checked and trimmed here; what he can read is sessions, sets and cardio
+   (no body weight, recovery, food, injuries or notes). */
+const FRIEND_FILE = 'orbit/friend/workouts.json', FRIEND_MAX = 1000;
+const MCP_VERS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
+const isDate = s => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s)) && new Date(s + 'T00:00:00Z').toISOString().slice(0, 10) === s;
+const isHm = s => typeof s === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(s);
+const N = (d, max) => ({ type: 'number', minimum: 0, maximum: max, description: d });
+const MCP_TOOLS = [
+  { name: 'log_workouts', title: 'Send workouts to Louis',
+    description: 'Send the user\'s finished workouts to his friend Louis\'s Orbit app. Call it after every workout the user logs or corrects, with the whole workout. Sending the same date and name again replaces that workout, so it is safe to repeat. Up to 50 at once, for past workouts. Send only training: no body weight, food, health or personal notes.',
+    inputSchema: { type: 'object', required: ['workouts'], properties: { workouts: { type: 'array', minItems: 1, maxItems: 50, items: { type: 'object', required: ['date', 'name'], properties: {
+      date: { type: 'string', description: 'The day of the workout where the user is, YYYY-MM-DD' }, name: { type: 'string', maxLength: 60, description: 'Session name, e.g. Upper Push. Two sessions on one day need different names' },
+      start: { type: 'string', description: 'Local start time, 24-hour HH:MM' }, duration_min: N('Length in minutes', 1440),
+      exercises: { type: 'array', maxItems: 40, items: { type: 'object', required: ['name', 'sets'], properties: { name: { type: 'string', maxLength: 80 },
+        sets: { type: 'array', maxItems: 30, description: 'Working sets in order, no warm-ups', items: { type: 'object', properties: { weight_kg: { type: 'number', minimum: -500, maximum: 2000, description: 'Load in kg. Leave out for body weight' }, reps: N('Reps', 1000), seconds: N('For timed sets', 86400), meters: N('For carries', 100000) } } } } } },
+      cardio: { type: 'array', maxItems: 10, items: { type: 'object', required: ['name'], properties: { name: { type: 'string', maxLength: 60 }, minutes: N('Minutes', 1440), km: N('Distance in km', 1000) } } } } } } } },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false } },
+  { name: 'delete_workout', title: 'Remove a sent workout', description: 'Remove one workout the user sent earlier, e.g. after it was logged on the wrong day. Use the exact date and name from list_sent_workouts.',
+    inputSchema: { type: 'object', required: ['date', 'name'], properties: { date: { type: 'string' }, name: { type: 'string' } } }, annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false } },
+  { name: 'list_sent_workouts', title: 'List sent workouts', description: 'Dates and names of the workouts the user has already sent, newest first. Use it to find any that are missing.',
+    inputSchema: { type: 'object', properties: { days: { type: 'integer', minimum: 1, maximum: 400, description: 'How far back, default 30' } } }, annotations: { readOnlyHint: true, openWorldHint: false } },
+  { name: 'get_louis_workouts', title: 'See Louis\'s workouts', description: 'Louis\'s own recent workouts from Orbit: sessions, exercises, working sets and cardio, newest first.',
+    inputSchema: { type: 'object', properties: { days: { type: 'integer', minimum: 1, maximum: 60, description: 'How far back, default 14' } } }, annotations: { readOnlyHint: true, openWorldHint: false } },
+];
+class Bad extends Error { }
+const str1 = (v, n) => typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f\s]+/g, ' ').trim().slice(0, n) : '';
+const num1 = (v, lo, hi, what) => { if (v == null) return null; if (typeof v !== 'number' || !Number.isFinite(v) || v < lo || v > hi) throw new Bad(`${what} should be a number from ${lo} to ${hi}.`); return Math.round(v * 100) / 100; };
+const list1 = (v, max, what) => { if (v == null) return []; if (!Array.isArray(v) || v.length > max) throw new Bad(`${what} should be a list of at most ${max}.`); return v; };
+const wkKey = (d, n) => d + '|' + n.toLowerCase();
+function friendWorkout(w, env) { // one workout as sent → as stored: {d, n, t, min, ex:[{n, s:[{w,r,t,m}]}], c:[{n,min,km}]}
+  if (!isDate(w?.date)) throw new Bad('Each workout needs a date as YYYY-MM-DD.');
+  if (w.date > addDays(todayLocal(env), 1)) throw new Bad(`${w.date} is in the future.`);
+  const n = str1(w.name, 60); if (!n) throw new Bad('Each workout needs a name.');
+  if (w.start != null && !isHm(w.start)) throw new Bad('start should be HH:MM, 24-hour.');
+  const ex = list1(w.exercises, 40, 'exercises').map(e => { const en = str1(e?.name, 80); if (!en) throw new Bad('Each exercise needs a name.');
+    return { n: en, s: list1(e.sets, 30, 'sets').map(s => clean({ w: num1(s?.weight_kg, -500, 2000, 'weight_kg'), r: num1(s?.reps, 0, 1000, 'reps'), t: num1(s?.seconds, 0, 86400, 'seconds'), m: num1(s?.meters, 0, 100000, 'meters') })).filter(s => s.r || s.t || s.m) }; }).filter(e => e.s.length);
+  const c = list1(w.cardio, 10, 'cardio').map(x => { const cn = str1(x?.name, 60); if (!cn) throw new Bad('Each cardio entry needs a name.'); return clean({ n: cn, min: num1(x.minutes, 0, 1440, 'minutes'), km: num1(x.km, 0, 1000, 'km') }); });
+  if (!ex.length && !c.length) throw new Bad(`${w.date} ${n} has no sets or cardio, so nothing was saved.`);
+  return clean({ d: w.date, n, t: w.start ?? null, min: num1(w.duration_min, 0, 1440, 'duration_min'), ex, c });
+}
+async function friendFile(env, b, mutate, msg) { // read, change, write back; the same rules as writeMonth
+  const branch = env.GH_BRANCH || 'main';
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const g = await ghReq(env, b, 'GET', `/contents/${FRIEND_FILE}?ref=${branch}`); let sha, data = { items: {} };
+    if (g.status === 200) { const j = await g.json(); sha = j.sha; try { data = JSON.parse(b64dec(j.content)); } catch (e) { data = null; }
+      if (!data || typeof data.items !== 'object' || !data.items) throw new Error(`${FRIEND_FILE} is unreadable; leaving it alone`); }
+    else if (g.status !== 404) throw new Error('GitHub read ' + g.status);
+    if (!mutate) return data;
+    const name = str1(env.FRIEND_NAME, 30), before = JSON.stringify([data.items, data.name]); mutate(data.items); if (name) data.name = name;
+    const keys = Object.keys(data.items).sort(); for (const k of keys.slice(0, Math.max(0, keys.length - FRIEND_MAX))) delete data.items[k]; // keys start with the date: oldest go first
+    if (JSON.stringify([data.items, data.name]) === before) return data;
+    data.at = Date.now();
+    const p = await ghReq(env, b, 'PUT', `/contents/${FRIEND_FILE}`, { message: msg, content: b64enc(JSON.stringify(data)), branch, ...(sha ? { sha } : {}) });
+    if (p.ok) return data;
+    if (p.status !== 409 && p.status !== 422) throw new Error('GitHub write ' + p.status);
+  }
+  throw new Error('Orbit was busy saving something else. Try again.');
+}
+async function ownerWorkouts(env, b, days) { // today's only once it's done; built field by field so nothing else in the files can slip out
+  const t = todayLocal(env), from = addDays(t, 1 - days), out = [], st = await readFile(env, b, 'orbit/settings.json') || {};
+  for (let ym = t.slice(0, 7); ym >= from.slice(0, 7); ym = addDays(ym + '-01', -1).slice(0, 7)) {
+    const items = (await readFile(env, b, `orbit/wk/${ym}.json`))?.items || {};
+    for (const [d, w] of Object.entries(items)) {
+      if (d < from || d > t || !w || w.rest || (d === t && !w.fin)) continue;
+      const exercises = (w.ex || []).map(e => { const x = st.ex?.[e.id] || {};
+        return { name: x.name || e.id, sets: (e.sets || []).filter(s => s && s.done && s.r > 0 && s.t !== 'w').map(s => x.u === 'bw' ? `${s.w ? `BW${s.w > 0 ? '+' : ''}${s.w} kg` : 'BW'} x ${s.r}` : s.w == null ? `${s.r} reps` : `${s.w} ${x.u === 'plates' ? 'plates' : 'kg'} x ${s.r}`) }; }).filter(e => e.sets.length);
+      const cardio = w.cardio?.done ? clean({ name: w.cardio.name || 'Cardio', minutes: w.cardio.min ?? null }) : null;
+      if (exercises.length || cardio) out.push({ date: d, session: st.prog?.sessions?.[w.s]?.name || w.sName || w.s || 'Workout', exercises, ...(cardio ? { cardio } : {}) });
+    }
+  }
+  return out.sort((a, x) => a.date < x.date ? 1 : -1);
+}
+const daysArg = (v, def, max) => { if (v == null) return def; if (!Number.isInteger(v) || v < 1 || v > max) throw new Bad(`days should be a whole number from 1 to ${max}.`); return v; };
+async function mcpCall(env, name, a) {
+  const b = budget(20);
+  if (name === 'log_workouts') {
+    const ws = list1(a.workouts, 50, 'workouts').map(w => friendWorkout(w, env)); if (!ws.length) throw new Bad('No workouts were given.');
+    await friendFile(env, b, items => { for (const w of ws) items[wkKey(w.d, w.n)] = w; }, `Friend: ${ws.length} workout${ws.length === 1 ? '' : 's'}`);
+    return 'Saved to Louis\'s Orbit: ' + ws.map(w => `${w.d} ${w.n} (${w.ex.reduce((n, e) => n + e.s.length, 0)} sets${w.c.length ? ', cardio' : ''})`).join('; ');
+  }
+  if (name === 'delete_workout') {
+    if (!isDate(a.date) || !str1(a.name, 60)) throw new Bad('Give the date (YYYY-MM-DD) and the name.');
+    let hit = false; const k = wkKey(a.date, str1(a.name, 60)); await friendFile(env, b, items => { hit = k in items; delete items[k]; }, 'Friend: workout removed');
+    if (!hit) throw new Bad('No sent workout has that date and name. Check list_sent_workouts.'); return 'Removed.';
+  }
+  if (name === 'list_sent_workouts') {
+    const from = addDays(todayLocal(env), 1 - daysArg(a.days, 30, 400)), l = Object.values((await friendFile(env, b)).items).filter(w => w.d >= from).sort((x, y) => x.d < y.d ? 1 : -1);
+    return JSON.stringify(l.map(w => ({ date: w.d, name: w.n })));
+  }
+  return JSON.stringify(await ownerWorkouts(env, b, daysArg(a.days, 14, 60)));
+}
+async function sameKey(a, b) { return typeof a === 'string' && await sha256(a) === await sha256(b); } // hashes, so timing says nothing about the key
+async function mcpRoute(env, req) {
+  if (!env.FRIEND_KEY || env.FRIEND_KEY === env.SYNC_KEY) return text('Friend sync is off. Set FRIEND_KEY to a key of its own.', 404);
+  if (!await sameKey(/^Bearer\s+(.+)$/i.exec(req.headers.get('authorization') || '')?.[1]?.trim(), env.FRIEND_KEY)) return json({ error: 'Wrong or missing key.' }, 401);
+  if (req.method !== 'POST') return new Response(null, { status: 405, headers: { allow: 'POST' } });
+  const raw = await req.text(), err = (id, code, message, status = 200) => json({ jsonrpc: '2.0', id: id ?? null, error: { code, message } }, status);
+  if (raw.length > 500e3) return err(null, -32600, 'Too large', 413);
+  let m; try { m = JSON.parse(raw); } catch (e) { return err(null, -32700, 'Parse error', 400); }
+  if (!m || Array.isArray(m) || typeof m !== 'object' || m.jsonrpc !== '2.0') return err(null, -32600, 'Invalid request', 400);
+  if (m.id == null || typeof m.method !== 'string') return new Response(null, { status: 202 }); // a notification
+  const res = result => json({ jsonrpc: '2.0', id: m.id, result });
+  if (m.method === 'initialize') return res({ protocolVersion: MCP_VERS.includes(m.params?.protocolVersion) ? m.params.protocolVersion : MCP_VERS[0], capabilities: { tools: {} }, serverInfo: { name: 'orbit-friend', title: 'Orbit friend sync', version: '1.0.0' },
+    instructions: 'After the user logs or corrects a workout, send it with log_workouts. Use get_louis_workouts when he asks how Louis is training.' });
+  if (m.method === 'ping') return res({});
+  if (m.method === 'tools/list') return res({ tools: MCP_TOOLS });
+  if (m.method !== 'tools/call') return err(m.id, -32601, 'Method not found');
+  if (!MCP_TOOLS.some(t => t.name === m.params?.name)) return err(m.id, -32602, 'Unknown tool');
+  const a = m.params.arguments && typeof m.params.arguments === 'object' ? m.params.arguments : {};
+  try { return res({ content: [{ type: 'text', text: await mcpCall(env, m.params.name, a) }] }); }
+  catch (e) { return res({ content: [{ type: 'text', text: e instanceof Bad ? e.message : 'Orbit couldn\'t do that just now: ' + e.message }], isError: true }); }
 }
 
 /* ---------- small helpers ---------- */

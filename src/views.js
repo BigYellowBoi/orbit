@@ -439,9 +439,11 @@ function cardioCard(w) {
 /* ---------- History ---------- */
 function vHistory() {
   const ws = workoutsSorted().reverse().filter(w => !emptyW(w) && isFin(w)), nNotes = noteEntries().length;
+  const fr = Friend.list().length; if (ui.hist === 'friend' && !fr) ui.hist = 'sessions'; // v1.142: his segment shows only once workouts have arrived
   let h = `<div class="page-h ctl"><button class="link" data-act="pastlog">+ Log a past day</button>
-    <div class="seg" role="group" aria-label="View"><button class="${ui.hist !== 'notes' ? 'on' : ''}" aria-pressed="${!!(ui.hist !== 'notes')}" data-act="histview" data-v="sessions">Sessions</button><button class="${ui.hist === 'notes' ? 'on' : ''}" aria-pressed="${!!(ui.hist === 'notes')}" data-act="histview" data-v="notes">Notes${nNotes ? ` ${nNotes}` : ''}</button></div></div>`;
+    <div class="seg" role="group" aria-label="View"><button class="${ui.hist !== 'notes' && ui.hist !== 'friend' ? 'on' : ''}" aria-pressed="${ui.hist !== 'notes' && ui.hist !== 'friend'}" data-act="histview" data-v="sessions">Sessions</button><button class="${ui.hist === 'notes' ? 'on' : ''}" aria-pressed="${!!(ui.hist === 'notes')}" data-act="histview" data-v="notes">Notes${nNotes && !fr ? ` ${nNotes}` : ''}</button>${fr ? `<button class="segname ${ui.hist === 'friend' ? 'on' : ''}" aria-pressed="${ui.hist === 'friend'}" data-act="histview" data-v="friend">${esc(Friend.name())}</button>` : ''}</div></div>`;
   if (ui.hist === 'notes') return h + vNotes();
+  if (ui.hist === 'friend') return h + vFriend();
   if (!ws.length) return h + `<section class="card"><p class="dim">Sessions you log appear here, grouped by week. Tap one to open or edit it.</p></section>`;
   h += calendarHTML(ws);
   // search and session filter, applied in place (filterHist in boot.js) so the keyboard stays up

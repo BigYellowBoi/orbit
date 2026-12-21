@@ -113,6 +113,22 @@ Headphone minutes listened aren't part of this format, so only the level updates
 
 Each run pulls today and yesterday, plus the day before at 12:00, 3:00, 6:00 and 9:00. A day is written to GitHub only when it changed. Sleep and HRV appear once the watch has synced to the phone after you wake. The GitHub Action in orbit-data no longer runs on a schedule (it started hours late); it's kept for backfills.
 
+## 7. Friend sync (optional)
+
+A friend who logs by chatting to Claude can send his workouts to Orbit, and ask Claude about yours.
+
+**You**
+1. Paste the latest `orbit-sync.js` into the Worker and **Deploy**.
+2. **Settings → Variables and Secrets → Add**: `FRIEND_KEY` (Secret), a new long random password, not your `SYNC_KEY`; and `FRIEND_NAME` (Text), his name as Orbit should show it.
+3. Send him the key privately, with `https://orbit-sync.yourname.workers.dev/mcp`.
+
+**Your friend**
+1. On claude.ai: connectors page → **+ Add → Add custom connector**. Paste the address, choose **API key** as the sign-in method, send it as a **Bearer token**, and paste the key.
+2. Add this to the instructions of the project he logs in: "Every time I log or correct a workout, also send the whole workout with log_workouts from the Orbit connector, and tell me if it fails."
+3. Once: "Send all my past workouts with log_workouts." Then allow the tools when Claude asks.
+
+His workouts land in `orbit/friend/workouts.json` and show in Orbit under History, beside Notes. He can read your last 60 days of sessions, exercises, sets and cardio; not body weight, recovery, food, injuries or notes. To cut him off, delete or change `FRIEND_KEY`.
+
 ## Addresses
 
 | Address | What it does |
@@ -124,6 +140,7 @@ Each run pulls today and yesterday, plus the day before at 12:00, 3:00, 6:00 and
 | `/backfill?key=…&from=2024-11` | Fetch WHOOP history again from a month |
 | `/health?key=…` | Apple Health numbers (POST, JSON) |
 | `/garmin?key=…` | Pull Garmin now (today and the two days before) |
+| `/mcp` | Friend sync, a Claude connector (needs `FRIEND_KEY`) |
 
 ## Limits
 
@@ -133,7 +150,7 @@ WHOOP's journal (alcohol) isn't in the API. A WHOOP export imported on the Data 
 
 ## Testing
 
-`node test/worker.mjs` runs the helper against a fake WHOOP, a fake GitHub and an in-memory KV. `node test/garmin-worker.mjs` does the same for Garmin.
+`node test/worker.mjs` runs the helper against a fake WHOOP, a fake GitHub and an in-memory KV. `node test/garmin-worker.mjs` does the same for Garmin, and `node test/friend-worker.mjs` for friend sync.
 
 
 ## Home screen widget (Scriptable)
