@@ -643,23 +643,7 @@ const ACT = {
   nxadd: () => addNewEx(),
   exqclear: () => { ui.exQ = ''; const i = $('#exq'); if (i) { i.value = ''; i.blur(); } filterEx(); }, // clearing never brings the keyboard up (v1.44)
   editex: el => { const prev = ui.editEx; ui.editEx = el.dataset.id || null; ui.exMoreOpen = null; if (prev && prev !== ui.editEx && (blankEx(prev) || S().ex[prev]?.fresh)) { delete S().ex[prev]; saveSettings(); } render(true); if (ui.editEx) reveal('#exlist [data-edit]', 0, true); }, // leaving a new exercise unsaved (Discard, or opening another) drops it; an opened editor scrolls fully into view, Save included
-  saveex: el => {
-    const x = S().ex[el.dataset.id]; if (!x) return; const x0 = clone(x); delete x.fresh;
-    x.name = ($('#xe_n').value || '').trim() || x.name; x.g = $('#xe_g').value; x.u = $('#xe_u').value;
-    const lo = parseInt($('#xe_lo').value, 10), hi = parseInt($('#xe_hi').value, 10), bw = num($('#xe_bw').value), br = parseInt($('#xe_br').value, 10);
-    if (lo > 0) x.lo = lo; if (hi >= x.lo) x.hi = hi; else x.hi = x.lo; x.note = ($('#xe_note').value || '').trim();
-    x.base = br > 0 ? { w: bw ?? (x.u === 'bw' ? 0 : null), r: br } : null;
-    const bpos = parseInt($('#xe_bpos')?.value, 10), b0 = JSON.stringify([x0.base, x0.bpos]); if (x.base && bpos > 0 && bpos <= 20) x.bpos = bpos; else delete x.bpos; // where in the session the max was set (v1.43)
-    if (b0 !== JSON.stringify([x.base, x.bpos]) || (x.base && !x.bctx)) snapBase(el.dataset.id); // its context is fixed now, so reordering the Plan later can't change it (v1.44)
-    const ns = parseInt($('#xe_sets')?.value, 10), oldN = x.sets || 2; if (ns >= 1 && ns <= 12 && ns !== 2) x.sets = ns; else delete x.sets;
-    syncSets(); // every session shows the exercise's one count (v1.45)
-    const inc = num($('#xe_inc').value), rir = parseInt($('#xe_rir').value, 10);
-    if (inc > 0) x.inc = inc; else delete x.inc;
-    if (rir >= 0 && rir <= 5) x.rir = rir; else delete x.rir;
-    const rest = parseInt($('#xe_rest')?.value, 10); if (rest >= 15 && rest <= 600) x.rest = rest; // blank keeps the library's rest (or 90)
-    const bwf = $('#xe_bwf') ? num($('#xe_bwf').value) : null; if (x.u === 'bw' && bwf > 0 && bwf <= 100) x.bwf = bwf / 100; else if ($('#xe_bwf') || x.u !== 'bw') delete x.bwf;
-    ui.editEx = null; saveSettings(); render(true);
-  },
+  saveex: el => { applyExForm(el.dataset.id, 'xe'); ui.editEx = null; saveSettings(); render(true); },
   delex: el => { // v1.79: never for a lift with logged sessions (they'd lose its name, unit and muscle); two taps otherwise
     const id = el.dataset.id; if (!S().ex[id] || exUses(id) || Object.values(S().prog.sessions).some(s => s.items.some(i => i.ex === id))) return;
     if (ui.confirm !== 'delex' + id) { ui.confirm = 'delex' + id; el.textContent = 'Tap again to delete'; clearTimeout(ui.delexT); ui.delexT = setTimeout(() => { if (ui.confirm === 'delex' + id) { ui.confirm = null; if (el.isConnected) el.textContent = 'Delete exercise'; } }, 3000); return; }
@@ -1046,16 +1030,34 @@ function openNewEx() {
   const bg = document.createElement('div'); bg.id = 'nxdlg'; bg.className = 'dlg-bg';
   bg.innerHTML = `<form class="dlg" role="dialog" aria-modal="true" aria-labelledby="nx_t" novalidate>
     <h3 id="nx_t">New exercise</h3>
-    <label class="fl">Name<input class="in left" id="nx_n" value="New exercise" autocomplete="off" autocorrect="off" autocapitalize="words" spellcheck="false" enterkeyhint="done" maxlength="60"></label>
+    <div class="dlg-b">${exFields('', X('New exercise', 'other', 'kg', 90, 8, 12, null, null), 'nx', true)}</div>
     <div class="dlg-f"><button type="button" class="btn ghost" data-act="nxcancel">Cancel</button><button type="submit" class="btn" data-act="nxadd">Add</button></div>
   </form>`;
   document.body.appendChild(bg);
   bg.addEventListener('click', ev => { if (ev.target === bg) closeNewEx(); }); // a tap outside the popup cancels
   bg.addEventListener('submit', ev => { ev.preventDefault(); addNewEx(); });
   const i = $('#nx_n'), go = $('[data-act="nxadd"]', bg);
+  i.setAttribute('autocomplete', 'off'); i.setAttribute('enterkeyhint', 'done'); i.maxLength = 60;
   i.addEventListener('input', () => { go.disabled = !i.value.trim(); });
+  $('#nx_u').addEventListener('change', ev => { const u = ev.target.value; $('.maxlab', bg).textContent = 'Max ' + maxLab(u); $('.bwf', bg).hidden = u !== 'bw'; }); // the form follows the unit, as the editor does after a save
   i.focus(); i.select(); try { i.setSelectionRange(0, i.value.length); } catch (e) { } // inside the tap, so iOS raises the keyboard with the text selected
   dlgKb(true); requestAnimationFrame(() => bg.classList.add('on'));
+}
+function applyExForm(id, p) { // read the exercise form (inline editor 'xe' or the popup 'nx') into S().ex[id]
+  const x = S().ex[id]; if (!x) return; const x0 = clone(x); delete x.fresh; const f = k => $(`#${p}_${k}`);
+    x.name = (f('n').value || '').trim() || x.name; x.g = f('g').value; x.u = f('u').value;
+    const lo = parseInt(f('lo').value, 10), hi = parseInt(f('hi').value, 10), bw = num(f('bw').value), br = parseInt(f('br').value, 10);
+    if (lo > 0) x.lo = lo; if (hi >= x.lo) x.hi = hi; else x.hi = x.lo; x.note = (f('note').value || '').trim();
+    x.base = br > 0 ? { w: bw ?? (x.u === 'bw' ? 0 : null), r: br } : null;
+    const bpos = parseInt(f('bpos')?.value, 10), b0 = JSON.stringify([x0.base, x0.bpos]); if (x.base && bpos > 0 && bpos <= 20) x.bpos = bpos; else delete x.bpos; // where in the session the max was set (v1.43)
+    if (b0 !== JSON.stringify([x.base, x.bpos]) || (x.base && !x.bctx)) snapBase(id); // its context is fixed now, so reordering the Plan later can't change it (v1.44)
+    const ns = parseInt(f('sets')?.value, 10), oldN = x.sets || 2; if (ns >= 1 && ns <= 12 && ns !== 2) x.sets = ns; else delete x.sets;
+    syncSets(); // every session shows the exercise's one count (v1.45)
+    const inc = num(f('inc').value), rir = parseInt(f('rir').value, 10);
+    if (inc > 0) x.inc = inc; else delete x.inc;
+    if (rir >= 0 && rir <= 5) x.rir = rir; else delete x.rir;
+    const rest = parseInt(f('rest')?.value, 10); if (rest >= 15 && rest <= 600) x.rest = rest; // blank keeps the library's rest (or 90)
+    const bwf = f('bwf') ? num(f('bwf').value) : null; if (x.u === 'bw' && bwf > 0 && bwf <= 100) x.bwf = bwf / 100; else if (f('bwf') || x.u !== 'bw') delete x.bwf;
 }
 function closeNewEx() {
   const bg = $('#nxdlg'); if (!bg) return; bg.remove(); dlgKb(false);
@@ -1063,7 +1065,7 @@ function closeNewEx() {
 }
 function addNewEx() {
   const name = ($('#nx_n')?.value || '').trim(); if (!name) return;
-  const id = 'x' + Date.now().toString(36); S().ex[id] = X(name, 'other', 'kg', 90, 8, 12, null, null);
+  const id = 'x' + Date.now().toString(36); S().ex[id] = X(name, 'other', 'kg', 90, 8, 12, null, null); applyExForm(id, 'nx');
   closeNewEx(); saveSettings();
   ui.exQ = ''; render(true); // a search that would hide the new row is cleared
   const row = $(`#exlist li.exrow[data-id="${id}"]`); if (!row) return;

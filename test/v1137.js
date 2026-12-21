@@ -23,6 +23,8 @@ const ok = (c, msg) => { if (c) passes++; else { fails++; console.log('FAIL', ms
     const sel = await p.evaluate(() => { const i = $('#nx_n'); return [i.selectionStart, i.selectionEnd, i.value.length]; });
     ok(sel[0] === 0 && sel[1] === sel[2] && sel[2] > 0, `${label}: name starts fully selected (${sel})`);
     ok(await p.evaluate(() => !$('#exlist [data-edit]')), `${label}: no editor box opened in the list`);
+    ok(await p.evaluate(() => ['g', 'u', 'lo', 'hi', 'sets', 'rest', 'note'].every(k => $('#nxdlg #nx_' + k))), `${label}: the whole form is in the popup (v1.138)`);
+    ok(await p.evaluate(() => { const b = $('#nxdlg .dlg-b'); return getComputedStyle(b).overflowY === 'auto' && $('.dlg').getBoundingClientRect().bottom <= innerHeight; }), `${label}: popup fits the screen and its body scrolls`);
     ok(await p.evaluate(n => Object.keys(S().ex).length === n, n0), `${label}: nothing made before Add`);
     const pos = await p.evaluate(() => { const c = $('[data-act="nxcancel"]').getBoundingClientRect(), a = $('[data-act="nxadd"]').getBoundingClientRect(), d = $('.dlg').getBoundingClientRect();
       return { cl: c.left - d.left, ar: d.right - a.right, cBelow: c.top > $('#nx_n').getBoundingClientRect().bottom, same: Math.abs(c.top - a.top) < 1, aRight: a.left > c.right }; });

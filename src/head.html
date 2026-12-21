@@ -893,10 +893,13 @@ body:has(#updp) .fab { bottom: calc(var(--tabh) + max(8px, calc(env(safe-area-in
 .page-h.ctl { justify-content: space-between; align-items: center; flex-wrap: nowrap; }
 /* Rearranging a log: every card shows only its header line while a drag is on (v1.133) */
 .exs.reo-shut > .ex:not(.shut) > :not(.ex-h) { display: none; }
-/* Popup (v1.137, + Exercise): centred in the space above the keyboard; Cancel bottom left, Add bottom right */
-.dlg-bg { position: fixed; inset: 0; z-index: 900; display: flex; align-items: center; justify-content: center; padding: 16px 16px calc(16px + var(--kb, 0px)); box-sizing: border-box; background: rgba(0, 0, 0, 0); transition: background .18s var(--ease-ios); overscroll-behavior: contain; }
+/* Popup (v1.137/1.138, + Exercise): the whole exercise form, centred above the keyboard, body scrolls; Cancel bottom left, Add bottom right */
+.dlg-bg { position: fixed; inset: 0; z-index: 900; display: flex; align-items: center; justify-content: center; padding: calc(16px + env(safe-area-inset-top, 0px)) 16px calc(16px + max(var(--kb, 0px), env(safe-area-inset-bottom, 0px))); box-sizing: border-box; background: rgba(0, 0, 0, 0); transition: background .18s var(--ease-ios); overscroll-behavior: contain; }
 .dlg-bg.on { background: rgba(0, 0, 0, .62); }
-.dlg { width: 100%; max-width: 400px; box-sizing: border-box; padding: 20px; border-radius: var(--r-xl); background: var(--card-bg); border: 1px solid var(--card-line); display: flex; flex-direction: column; gap: 16px; opacity: 0; transform: scale(.96); transition: opacity .18s var(--ease-ios), transform .18s var(--ease-ios); }
+.dlg { width: 100%; max-width: 520px; max-height: 100%; box-sizing: border-box; padding: 20px; border-radius: var(--r-xl); background: var(--card-bg); border: 1px solid var(--card-line); display: flex; flex-direction: column; gap: 16px; opacity: 0; transform: scale(.96); transition: opacity .18s var(--ease-ios), transform .18s var(--ease-ios); }
+.dlg-b { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; margin: 0 -20px; padding: 2px 20px; } /* the whole exercise form scrolls here; title and buttons stay put */
+.dlg-f { flex: none; }
+.fl[hidden] { display: none; }
 .dlg-bg.on .dlg { opacity: 1; transform: none; }
 .dlg h3 { margin: 0; font: 600 17px var(--f-body); color: var(--ink); letter-spacing: 0; }
 .dlg .in { min-height: var(--h-lg); font-size: 17px; }

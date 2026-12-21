@@ -939,10 +939,13 @@ body:has(#updp) .fab { bottom: calc(var(--tabh) + max(8px, calc(env(safe-area-in
 .page-h.ctl { justify-content: space-between; align-items: center; flex-wrap: nowrap; }
 /* Rearranging a log: every card shows only its header line while a drag is on (v1.133) */
 .exs.reo-shut > .ex:not(.shut) > :not(.ex-h) { display: none; }
-/* Popup (v1.137, + Exercise): centred in the space above the keyboard; Cancel bottom left, Add bottom right */
-.dlg-bg { position: fixed; inset: 0; z-index: 900; display: flex; align-items: center; justify-content: center; padding: 16px 16px calc(16px + var(--kb, 0px)); box-sizing: border-box; background: rgba(0, 0, 0, 0); transition: background .18s var(--ease-ios); overscroll-behavior: contain; }
+/* Popup (v1.137/1.138, + Exercise): the whole exercise form, centred above the keyboard, body scrolls; Cancel bottom left, Add bottom right */
+.dlg-bg { position: fixed; inset: 0; z-index: 900; display: flex; align-items: center; justify-content: center; padding: calc(16px + env(safe-area-inset-top, 0px)) 16px calc(16px + max(var(--kb, 0px), env(safe-area-inset-bottom, 0px))); box-sizing: border-box; background: rgba(0, 0, 0, 0); transition: background .18s var(--ease-ios); overscroll-behavior: contain; }
 .dlg-bg.on { background: rgba(0, 0, 0, .62); }
-.dlg { width: 100%; max-width: 400px; box-sizing: border-box; padding: 20px; border-radius: var(--r-xl); background: var(--card-bg); border: 1px solid var(--card-line); display: flex; flex-direction: column; gap: 16px; opacity: 0; transform: scale(.96); transition: opacity .18s var(--ease-ios), transform .18s var(--ease-ios); }
+.dlg { width: 100%; max-width: 520px; max-height: 100%; box-sizing: border-box; padding: 20px; border-radius: var(--r-xl); background: var(--card-bg); border: 1px solid var(--card-line); display: flex; flex-direction: column; gap: 16px; opacity: 0; transform: scale(.96); transition: opacity .18s var(--ease-ios), transform .18s var(--ease-ios); }
+.dlg-b { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; margin: 0 -20px; padding: 2px 20px; } /* the whole exercise form scrolls here; title and buttons stay put */
+.dlg-f { flex: none; }
+.fl[hidden] { display: none; }
 .dlg-bg.on .dlg { opacity: 1; transform: none; }
 .dlg h3 { margin: 0; font: 600 17px var(--f-body); color: var(--ink); letter-spacing: 0; }
 .dlg .in { min-height: var(--h-lg); font-size: 17px; }
@@ -1099,7 +1102,7 @@ function emptyData() { return { settings: defaultSettings(), w: {}, d: {}, v: 0 
 /* ============================================================
    STATE
    ============================================================ */
-const APP_VERSION = '1.137'; // from VERSION, filled in by tools/build.sh
+const APP_VERSION = '1.138'; // from VERSION, filled in by tools/build.sh
 const verNum = v => String(v).split('.').map(Number); // compare 1.10 > 1.9 properly
 const newerVer = (a, b) => { const x = verNum(a), y = verNum(b); for (let i = 0; i < Math.max(x.length, y.length); i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
 const STATE = emptyData();
@@ -3729,24 +3732,28 @@ function progressionCard() {
     </tbody></table></div>` : ''}
     <p class="xs muted">Both aim ${rir ? `for ${rir} rep${rir === 1 ? '' : 's'} in reserve` : 'to failure'} and update from your logged sets. Overload adds reps before load.</p></section></section>`;
 }
+const maxLab = u => u === 'bw' ? 'added kg' : u === 'plates' ? 'plates / side' : 'kg';
+function exFields(id, x, p, all = false) { // the exercise form: p prefixes the field ids ('xe' inline editor, 'nx' the + Exercise popup); all opens More options and keeps the body weight field ready for a unit change
+  return `<div class="fields">
+    <label class="fl full">Name<input class="in left" id="${p}_n" value="${esc(x.name)}"></label>
+    <label class="fl">Muscle<select class="in" id="${p}_g">${GROUP_ORDER.map(g => `<option value="${g}" ${g === x.g ? 'selected' : ''}>${GROUPS[g]}</option>`).join('')}</select></label>
+    <label class="fl">Load unit<select class="in" id="${p}_u">${Object.entries(UNITS).map(([k, u]) => `<option value="${k}" ${k === x.u ? 'selected' : ''}>${u.label}</option>`).join('')}</select></label>
+    <label class="fl">Reps from<input class="in" id="${p}_lo" inputmode="numeric" value="${x.lo}"></label>
+    <label class="fl">Reps to<input class="in" id="${p}_hi" inputmode="numeric" value="${x.hi}"></label>
+    <label class="fl">Sets<input class="in" id="${p}_sets" inputmode="numeric" value="${x.sets ?? ''}" placeholder="2"></label>
+  </div><details class="more xmore" data-xmore="${id}"${all || ui.exMoreOpen === id ? ' open' : ''}><summary>More options${(n => n ? ` <span class="muted">· ${n} filled</span>` : '')([x.base?.r, x.bpos, x.inc, x.rir != null, x.bwf, x.note].filter(Boolean).length)}</summary><div class="fields">
+    <label class="fl"><span class="maxlab">Max ${maxLab(x.u)}</span><input class="in" id="${p}_bw" inputmode="decimal" value="${x.base?.w ?? ''}" placeholder="optional"></label>
+    <label class="fl">Max reps<input class="in" id="${p}_br" inputmode="numeric" value="${x.base?.r ?? ''}" placeholder="optional"></label>
+    <label class="fl full">Max set as exercise no.<input class="in" id="${p}_bpos" inputmode="numeric" value="${x.bpos ?? ''}" placeholder="blank = in your usual order"></label>
+    <label class="fl">Weight step<input class="in" id="${p}_inc" inputmode="decimal" value="${x.inc ?? ''}" placeholder="${fmt(exStep(id), 3)}"></label>
+    <label class="fl">Reps in reserve<input class="in" id="${p}_rir" inputmode="numeric" value="${x.rir ?? ''}" placeholder="0 = failure"></label>
+    <label class="fl">Rest (seconds)<input class="in" id="${p}_rest" inputmode="numeric" value="${x.rest ?? ''}" placeholder="90"></label>
+    ${x.u === 'bw' || all ? `<label class="fl bwf"${x.u === 'bw' ? '' : ' hidden'}>Body weight counted %<input class="in" id="${p}_bwf" inputmode="numeric" value="${x.bwf ? Math.round(x.bwf * 100) : ''}" placeholder="0 = reps only"></label>` : ''}
+    <label class="fl full">Note<input class="in left" id="${p}_note" value="${esc(x.note || '')}" placeholder="optional"></label>
+  </div></details>`;
+}
 function exEditor(id, x) {
-  return `<div class="sec"><div class="fields">
-    <label class="fl full">Name<input class="in left" id="xe_n" value="${esc(x.name)}"></label>
-    <label class="fl">Muscle<select class="in" id="xe_g">${GROUP_ORDER.map(g => `<option value="${g}" ${g === x.g ? 'selected' : ''}>${GROUPS[g]}</option>`).join('')}</select></label>
-    <label class="fl">Load unit<select class="in" id="xe_u">${Object.entries(UNITS).map(([k, u]) => `<option value="${k}" ${k === x.u ? 'selected' : ''}>${u.label}</option>`).join('')}</select></label>
-    <label class="fl">Reps from<input class="in" id="xe_lo" inputmode="numeric" value="${x.lo}"></label>
-    <label class="fl">Reps to<input class="in" id="xe_hi" inputmode="numeric" value="${x.hi}"></label>
-    <label class="fl">Sets<input class="in" id="xe_sets" inputmode="numeric" value="${x.sets ?? ''}" placeholder="2"></label>
-  </div><details class="more xmore" data-xmore="${id}"${ui.exMoreOpen === id ? ' open' : ''}><summary>More options${(n => n ? ` <span class="muted">· ${n} filled</span>` : '')([x.base?.r, x.bpos, x.inc, x.rir != null, x.bwf, x.note].filter(Boolean).length)}</summary><div class="fields">
-    <label class="fl">Max ${x.u === 'bw' ? 'added kg' : x.u === 'plates' ? 'plates / side' : 'kg'}<input class="in" id="xe_bw" inputmode="decimal" value="${x.base?.w ?? ''}" placeholder="optional"></label>
-    <label class="fl">Max reps<input class="in" id="xe_br" inputmode="numeric" value="${x.base?.r ?? ''}" placeholder="optional"></label>
-    <label class="fl full">Max set as exercise no.<input class="in" id="xe_bpos" inputmode="numeric" value="${x.bpos ?? ''}" placeholder="blank = in your usual order"></label>
-    <label class="fl">Weight step<input class="in" id="xe_inc" inputmode="decimal" value="${x.inc ?? ''}" placeholder="${fmt(exStep(id), 3)}"></label>
-    <label class="fl">Reps in reserve<input class="in" id="xe_rir" inputmode="numeric" value="${x.rir ?? ''}" placeholder="0 = failure"></label>
-    <label class="fl">Rest (seconds)<input class="in" id="xe_rest" inputmode="numeric" value="${x.rest ?? ''}" placeholder="90"></label>
-    ${x.u === 'bw' ? `<label class="fl">Body weight counted %<input class="in" id="xe_bwf" inputmode="numeric" value="${x.bwf ? Math.round(x.bwf * 100) : ''}" placeholder="0 = reps only"></label>` : ''}
-    <label class="fl full">Note<input class="in left" id="xe_note" value="${esc(x.note || '')}" placeholder="optional"></label>
-  </div></details>${x.fresh ? `<div class="btnrow"><button class="btn sm" data-act="saveex" data-id="${id}">Add exercise</button><button class="link dim" data-act="editex" data-id="">Discard</button></div></div>` // new and unsaved: one way in, one way out
+  return `<div class="sec">${exFields(id, x, 'xe')}${x.fresh ? `<div class="btnrow"><button class="btn sm" data-act="saveex" data-id="${id}">Add exercise</button><button class="link dim" data-act="editex" data-id="">Discard</button></div></div>` // new and unsaved: one way in, one way out
   : `<div class="btnrow"><button class="btn sm" data-act="saveex" data-id="${id}">Save</button><button class="link dim" data-act="editex" data-id="">Cancel</button>
   ${Object.values(S().prog.sessions).some(s => s.items.some(i => i.ex === id)) || exUses(id) ? '' : `<button class="link danger" data-act="delex" data-id="${id}" style="margin-left:auto">${ui.confirm === 'delex' + id ? 'Tap again to delete' : 'Delete exercise'}</button>`}</div>
   ${exUses(id) && !Object.values(S().prog.sessions).some(s => s.items.some(i => i.ex === id)) ? `<p class="xs muted">In ${exUses(id)} logged session${exUses(id) === 1 ? '' : 's'}, so it stays to keep that history right.</p>` : ''}</div>`}`;
@@ -5150,23 +5157,7 @@ const ACT = {
   nxadd: () => addNewEx(),
   exqclear: () => { ui.exQ = ''; const i = $('#exq'); if (i) { i.value = ''; i.blur(); } filterEx(); }, // clearing never brings the keyboard up (v1.44)
   editex: el => { const prev = ui.editEx; ui.editEx = el.dataset.id || null; ui.exMoreOpen = null; if (prev && prev !== ui.editEx && (blankEx(prev) || S().ex[prev]?.fresh)) { delete S().ex[prev]; saveSettings(); } render(true); if (ui.editEx) reveal('#exlist [data-edit]', 0, true); }, // leaving a new exercise unsaved (Discard, or opening another) drops it; an opened editor scrolls fully into view, Save included
-  saveex: el => {
-    const x = S().ex[el.dataset.id]; if (!x) return; const x0 = clone(x); delete x.fresh;
-    x.name = ($('#xe_n').value || '').trim() || x.name; x.g = $('#xe_g').value; x.u = $('#xe_u').value;
-    const lo = parseInt($('#xe_lo').value, 10), hi = parseInt($('#xe_hi').value, 10), bw = num($('#xe_bw').value), br = parseInt($('#xe_br').value, 10);
-    if (lo > 0) x.lo = lo; if (hi >= x.lo) x.hi = hi; else x.hi = x.lo; x.note = ($('#xe_note').value || '').trim();
-    x.base = br > 0 ? { w: bw ?? (x.u === 'bw' ? 0 : null), r: br } : null;
-    const bpos = parseInt($('#xe_bpos')?.value, 10), b0 = JSON.stringify([x0.base, x0.bpos]); if (x.base && bpos > 0 && bpos <= 20) x.bpos = bpos; else delete x.bpos; // where in the session the max was set (v1.43)
-    if (b0 !== JSON.stringify([x.base, x.bpos]) || (x.base && !x.bctx)) snapBase(el.dataset.id); // its context is fixed now, so reordering the Plan later can't change it (v1.44)
-    const ns = parseInt($('#xe_sets')?.value, 10), oldN = x.sets || 2; if (ns >= 1 && ns <= 12 && ns !== 2) x.sets = ns; else delete x.sets;
-    syncSets(); // every session shows the exercise's one count (v1.45)
-    const inc = num($('#xe_inc').value), rir = parseInt($('#xe_rir').value, 10);
-    if (inc > 0) x.inc = inc; else delete x.inc;
-    if (rir >= 0 && rir <= 5) x.rir = rir; else delete x.rir;
-    const rest = parseInt($('#xe_rest')?.value, 10); if (rest >= 15 && rest <= 600) x.rest = rest; // blank keeps the library's rest (or 90)
-    const bwf = $('#xe_bwf') ? num($('#xe_bwf').value) : null; if (x.u === 'bw' && bwf > 0 && bwf <= 100) x.bwf = bwf / 100; else if ($('#xe_bwf') || x.u !== 'bw') delete x.bwf;
-    ui.editEx = null; saveSettings(); render(true);
-  },
+  saveex: el => { applyExForm(el.dataset.id, 'xe'); ui.editEx = null; saveSettings(); render(true); },
   delex: el => { // v1.79: never for a lift with logged sessions (they'd lose its name, unit and muscle); two taps otherwise
     const id = el.dataset.id; if (!S().ex[id] || exUses(id) || Object.values(S().prog.sessions).some(s => s.items.some(i => i.ex === id))) return;
     if (ui.confirm !== 'delex' + id) { ui.confirm = 'delex' + id; el.textContent = 'Tap again to delete'; clearTimeout(ui.delexT); ui.delexT = setTimeout(() => { if (ui.confirm === 'delex' + id) { ui.confirm = null; if (el.isConnected) el.textContent = 'Delete exercise'; } }, 3000); return; }
@@ -5553,16 +5544,34 @@ function openNewEx() {
   const bg = document.createElement('div'); bg.id = 'nxdlg'; bg.className = 'dlg-bg';
   bg.innerHTML = `<form class="dlg" role="dialog" aria-modal="true" aria-labelledby="nx_t" novalidate>
     <h3 id="nx_t">New exercise</h3>
-    <label class="fl">Name<input class="in left" id="nx_n" value="New exercise" autocomplete="off" autocorrect="off" autocapitalize="words" spellcheck="false" enterkeyhint="done" maxlength="60"></label>
+    <div class="dlg-b">${exFields('', X('New exercise', 'other', 'kg', 90, 8, 12, null, null), 'nx', true)}</div>
     <div class="dlg-f"><button type="button" class="btn ghost" data-act="nxcancel">Cancel</button><button type="submit" class="btn" data-act="nxadd">Add</button></div>
   </form>`;
   document.body.appendChild(bg);
   bg.addEventListener('click', ev => { if (ev.target === bg) closeNewEx(); }); // a tap outside the popup cancels
   bg.addEventListener('submit', ev => { ev.preventDefault(); addNewEx(); });
   const i = $('#nx_n'), go = $('[data-act="nxadd"]', bg);
+  i.setAttribute('autocomplete', 'off'); i.setAttribute('enterkeyhint', 'done'); i.maxLength = 60;
   i.addEventListener('input', () => { go.disabled = !i.value.trim(); });
+  $('#nx_u').addEventListener('change', ev => { const u = ev.target.value; $('.maxlab', bg).textContent = 'Max ' + maxLab(u); $('.bwf', bg).hidden = u !== 'bw'; }); // the form follows the unit, as the editor does after a save
   i.focus(); i.select(); try { i.setSelectionRange(0, i.value.length); } catch (e) { } // inside the tap, so iOS raises the keyboard with the text selected
   dlgKb(true); requestAnimationFrame(() => bg.classList.add('on'));
+}
+function applyExForm(id, p) { // read the exercise form (inline editor 'xe' or the popup 'nx') into S().ex[id]
+  const x = S().ex[id]; if (!x) return; const x0 = clone(x); delete x.fresh; const f = k => $(`#${p}_${k}`);
+    x.name = (f('n').value || '').trim() || x.name; x.g = f('g').value; x.u = f('u').value;
+    const lo = parseInt(f('lo').value, 10), hi = parseInt(f('hi').value, 10), bw = num(f('bw').value), br = parseInt(f('br').value, 10);
+    if (lo > 0) x.lo = lo; if (hi >= x.lo) x.hi = hi; else x.hi = x.lo; x.note = (f('note').value || '').trim();
+    x.base = br > 0 ? { w: bw ?? (x.u === 'bw' ? 0 : null), r: br } : null;
+    const bpos = parseInt(f('bpos')?.value, 10), b0 = JSON.stringify([x0.base, x0.bpos]); if (x.base && bpos > 0 && bpos <= 20) x.bpos = bpos; else delete x.bpos; // where in the session the max was set (v1.43)
+    if (b0 !== JSON.stringify([x.base, x.bpos]) || (x.base && !x.bctx)) snapBase(id); // its context is fixed now, so reordering the Plan later can't change it (v1.44)
+    const ns = parseInt(f('sets')?.value, 10), oldN = x.sets || 2; if (ns >= 1 && ns <= 12 && ns !== 2) x.sets = ns; else delete x.sets;
+    syncSets(); // every session shows the exercise's one count (v1.45)
+    const inc = num(f('inc').value), rir = parseInt(f('rir').value, 10);
+    if (inc > 0) x.inc = inc; else delete x.inc;
+    if (rir >= 0 && rir <= 5) x.rir = rir; else delete x.rir;
+    const rest = parseInt(f('rest')?.value, 10); if (rest >= 15 && rest <= 600) x.rest = rest; // blank keeps the library's rest (or 90)
+    const bwf = f('bwf') ? num(f('bwf').value) : null; if (x.u === 'bw' && bwf > 0 && bwf <= 100) x.bwf = bwf / 100; else if (f('bwf') || x.u !== 'bw') delete x.bwf;
 }
 function closeNewEx() {
   const bg = $('#nxdlg'); if (!bg) return; bg.remove(); dlgKb(false);
@@ -5570,7 +5579,7 @@ function closeNewEx() {
 }
 function addNewEx() {
   const name = ($('#nx_n')?.value || '').trim(); if (!name) return;
-  const id = 'x' + Date.now().toString(36); S().ex[id] = X(name, 'other', 'kg', 90, 8, 12, null, null);
+  const id = 'x' + Date.now().toString(36); S().ex[id] = X(name, 'other', 'kg', 90, 8, 12, null, null); applyExForm(id, 'nx');
   closeNewEx(); saveSettings();
   ui.exQ = ''; render(true); // a search that would hide the new row is cleared
   const row = $(`#exlist li.exrow[data-id="${id}"]`); if (!row) return;

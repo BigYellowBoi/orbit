@@ -813,24 +813,28 @@ function progressionCard() {
     </tbody></table></div>` : ''}
     <p class="xs muted">Both aim ${rir ? `for ${rir} rep${rir === 1 ? '' : 's'} in reserve` : 'to failure'} and update from your logged sets. Overload adds reps before load.</p></section></section>`;
 }
+const maxLab = u => u === 'bw' ? 'added kg' : u === 'plates' ? 'plates / side' : 'kg';
+function exFields(id, x, p, all = false) { // the exercise form: p prefixes the field ids ('xe' inline editor, 'nx' the + Exercise popup); all opens More options and keeps the body weight field ready for a unit change
+  return `<div class="fields">
+    <label class="fl full">Name<input class="in left" id="${p}_n" value="${esc(x.name)}"></label>
+    <label class="fl">Muscle<select class="in" id="${p}_g">${GROUP_ORDER.map(g => `<option value="${g}" ${g === x.g ? 'selected' : ''}>${GROUPS[g]}</option>`).join('')}</select></label>
+    <label class="fl">Load unit<select class="in" id="${p}_u">${Object.entries(UNITS).map(([k, u]) => `<option value="${k}" ${k === x.u ? 'selected' : ''}>${u.label}</option>`).join('')}</select></label>
+    <label class="fl">Reps from<input class="in" id="${p}_lo" inputmode="numeric" value="${x.lo}"></label>
+    <label class="fl">Reps to<input class="in" id="${p}_hi" inputmode="numeric" value="${x.hi}"></label>
+    <label class="fl">Sets<input class="in" id="${p}_sets" inputmode="numeric" value="${x.sets ?? ''}" placeholder="2"></label>
+  </div><details class="more xmore" data-xmore="${id}"${all || ui.exMoreOpen === id ? ' open' : ''}><summary>More options${(n => n ? ` <span class="muted">· ${n} filled</span>` : '')([x.base?.r, x.bpos, x.inc, x.rir != null, x.bwf, x.note].filter(Boolean).length)}</summary><div class="fields">
+    <label class="fl"><span class="maxlab">Max ${maxLab(x.u)}</span><input class="in" id="${p}_bw" inputmode="decimal" value="${x.base?.w ?? ''}" placeholder="optional"></label>
+    <label class="fl">Max reps<input class="in" id="${p}_br" inputmode="numeric" value="${x.base?.r ?? ''}" placeholder="optional"></label>
+    <label class="fl full">Max set as exercise no.<input class="in" id="${p}_bpos" inputmode="numeric" value="${x.bpos ?? ''}" placeholder="blank = in your usual order"></label>
+    <label class="fl">Weight step<input class="in" id="${p}_inc" inputmode="decimal" value="${x.inc ?? ''}" placeholder="${fmt(exStep(id), 3)}"></label>
+    <label class="fl">Reps in reserve<input class="in" id="${p}_rir" inputmode="numeric" value="${x.rir ?? ''}" placeholder="0 = failure"></label>
+    <label class="fl">Rest (seconds)<input class="in" id="${p}_rest" inputmode="numeric" value="${x.rest ?? ''}" placeholder="90"></label>
+    ${x.u === 'bw' || all ? `<label class="fl bwf"${x.u === 'bw' ? '' : ' hidden'}>Body weight counted %<input class="in" id="${p}_bwf" inputmode="numeric" value="${x.bwf ? Math.round(x.bwf * 100) : ''}" placeholder="0 = reps only"></label>` : ''}
+    <label class="fl full">Note<input class="in left" id="${p}_note" value="${esc(x.note || '')}" placeholder="optional"></label>
+  </div></details>`;
+}
 function exEditor(id, x) {
-  return `<div class="sec"><div class="fields">
-    <label class="fl full">Name<input class="in left" id="xe_n" value="${esc(x.name)}"></label>
-    <label class="fl">Muscle<select class="in" id="xe_g">${GROUP_ORDER.map(g => `<option value="${g}" ${g === x.g ? 'selected' : ''}>${GROUPS[g]}</option>`).join('')}</select></label>
-    <label class="fl">Load unit<select class="in" id="xe_u">${Object.entries(UNITS).map(([k, u]) => `<option value="${k}" ${k === x.u ? 'selected' : ''}>${u.label}</option>`).join('')}</select></label>
-    <label class="fl">Reps from<input class="in" id="xe_lo" inputmode="numeric" value="${x.lo}"></label>
-    <label class="fl">Reps to<input class="in" id="xe_hi" inputmode="numeric" value="${x.hi}"></label>
-    <label class="fl">Sets<input class="in" id="xe_sets" inputmode="numeric" value="${x.sets ?? ''}" placeholder="2"></label>
-  </div><details class="more xmore" data-xmore="${id}"${ui.exMoreOpen === id ? ' open' : ''}><summary>More options${(n => n ? ` <span class="muted">· ${n} filled</span>` : '')([x.base?.r, x.bpos, x.inc, x.rir != null, x.bwf, x.note].filter(Boolean).length)}</summary><div class="fields">
-    <label class="fl">Max ${x.u === 'bw' ? 'added kg' : x.u === 'plates' ? 'plates / side' : 'kg'}<input class="in" id="xe_bw" inputmode="decimal" value="${x.base?.w ?? ''}" placeholder="optional"></label>
-    <label class="fl">Max reps<input class="in" id="xe_br" inputmode="numeric" value="${x.base?.r ?? ''}" placeholder="optional"></label>
-    <label class="fl full">Max set as exercise no.<input class="in" id="xe_bpos" inputmode="numeric" value="${x.bpos ?? ''}" placeholder="blank = in your usual order"></label>
-    <label class="fl">Weight step<input class="in" id="xe_inc" inputmode="decimal" value="${x.inc ?? ''}" placeholder="${fmt(exStep(id), 3)}"></label>
-    <label class="fl">Reps in reserve<input class="in" id="xe_rir" inputmode="numeric" value="${x.rir ?? ''}" placeholder="0 = failure"></label>
-    <label class="fl">Rest (seconds)<input class="in" id="xe_rest" inputmode="numeric" value="${x.rest ?? ''}" placeholder="90"></label>
-    ${x.u === 'bw' ? `<label class="fl">Body weight counted %<input class="in" id="xe_bwf" inputmode="numeric" value="${x.bwf ? Math.round(x.bwf * 100) : ''}" placeholder="0 = reps only"></label>` : ''}
-    <label class="fl full">Note<input class="in left" id="xe_note" value="${esc(x.note || '')}" placeholder="optional"></label>
-  </div></details>${x.fresh ? `<div class="btnrow"><button class="btn sm" data-act="saveex" data-id="${id}">Add exercise</button><button class="link dim" data-act="editex" data-id="">Discard</button></div></div>` // new and unsaved: one way in, one way out
+  return `<div class="sec">${exFields(id, x, 'xe')}${x.fresh ? `<div class="btnrow"><button class="btn sm" data-act="saveex" data-id="${id}">Add exercise</button><button class="link dim" data-act="editex" data-id="">Discard</button></div></div>` // new and unsaved: one way in, one way out
   : `<div class="btnrow"><button class="btn sm" data-act="saveex" data-id="${id}">Save</button><button class="link dim" data-act="editex" data-id="">Cancel</button>
   ${Object.values(S().prog.sessions).some(s => s.items.some(i => i.ex === id)) || exUses(id) ? '' : `<button class="link danger" data-act="delex" data-id="${id}" style="margin-left:auto">${ui.confirm === 'delex' + id ? 'Tap again to delete' : 'Delete exercise'}</button>`}</div>
   ${exUses(id) && !Object.values(S().prog.sessions).some(s => s.items.some(i => i.ex === id)) ? `<p class="xs muted">In ${exUses(id)} logged session${exUses(id) === 1 ? '' : 's'}, so it stays to keep that history right.</p>` : ''}</div>`}`;
