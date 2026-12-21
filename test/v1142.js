@@ -79,6 +79,12 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   await p.evaluate(() => { S().helper = 'https://x.workers.dev'; saveSettings(); }); await wait(2600);
   check(read(F)?.items && Object.keys(read(F).items).length === 2 && read('orbit/settings.json').helper, 'saving settings leaves his file alone');
   await p.evaluate(() => resetAll()); await wait(2600); check(!!read(F), 'Delete all works and leaves his file');
+  // roster cycles: one group across two calendar weeks, a workout without its cycle joins by date, older ones stay by week
+  const cy = { n: 8, a: await day(12), b: d1 }, W = (n, name, y) => day(n).then(d => ({ d, n: name, ex: [{ n: 'Squat', s: [{ w: 100, r: 5 }] }], c: [], ...(y ? { y } : {}) }));
+  const cw = [await W(1, 'C', { ...cy, l: 'Break <5>' }), await W(4, 'Chat', null), await W(11, 'A', { ...cy, l: 'Break 2' }), await W(16, 'B', { n: 7, a: await day(21), b: await day(13) }), await W(40, 'Old', null)];
+  put({ name: 'Sam', at: 2, items: Object.fromEntries(cw.map(w => [w.d + '|' + w.n, w])) }); await sync(); await p.evaluate(() => { go('history'); ui.hist = 'friend'; render(true); }); await shot('cycles');
+  const heads = await p.$$eval('.sec-h', l => l.map(e => e.textContent)); check(heads.length === 3 && /^Cycle 8 · .+ to .+3 sessions$/.test(heads[0]) && /^Cycle 7 .+1 session$/.test(heads[1]) && /^Week of /.test(heads[2]), 'grouped by roster cycle, by week without one: ' + heads.join(' | '));
+  check((await p.textContent('.hrow >> nth=0')).includes('Break <5> · 1 set'), 'the roster day is on the row, as plain text');
   put(null); await sync(); await p.evaluate(() => go('history')); check(!(await p.$('[data-v="friend"]')), 'the segment goes when the file does');
   check(!errs.length, 'no page errors ' + errs.join('; '));
   console.log(`${ok} passed, ${bad} failed`); await browser.close(); process.exit(bad ? 1 : 0);

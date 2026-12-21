@@ -65,6 +65,11 @@ else {
   ok(!repo[F].text.includes('SECRETNOTE'), 'his notes and pain never reach the file');
   await call('log_workouts', { workouts: [{ ...app, startedAt: ms + 864e5 }] }); ok(!('t' in items()[y + '|session a · upper push']), 'a session logged on another day gets no start time');
   r = await call('log_workouts', { workouts: [{ date: y, name: 'Pull', exercises: [{ name: 'Chin-up', load: 'added_to_body_weight', sets: [{ weight_kg: 5, reps: 5 }] }, { name: 'Row', load: 'kg_each_hand', per: 'arm', sets: [{ weight_kg: 30, reps: 8 }] }] }] }); ok(JSON.stringify(items()[y + '|pull'].ex.map(e => [e.u, e.p])) === '[["bw",null],["each","arm"]]' && (await call('log_workouts', { workouts: [{ date: y, name: 'Q', exercises: [{ name: 'X', load: 'lb', sets: [] }] }] })).err, 'the plain form can say what a weight means');
+  // his roster cycle
+  const cyc = { number: 8, start: addD(y, -8), end: today, label: 'Break 4' }, ky = y + '|session a · upper push';
+  r = await call('log_workouts', { workouts: [{ ...app, cycle: cyc }] }); ok(/cycle 8/.test(r.text) && JSON.stringify(items()[ky].y) === JSON.stringify({ n: 8, a: addD(y, -8), b: today, l: 'Break 4' }), 'a roster cycle is stored');
+  await call('log_workouts', { workouts: [{ ...app, durationSec: 4000 }] }); ok(items()[ky].min === 66.67 && items()[ky].y.n === 8, 'a later copy without the cycle keeps it');
+  for (const c of [{ ...cyc, number: '8' }, { ...cyc, end: addD(y, -1) }, { ...cyc, start: addD(y, -90) }, 'Cycle 8']) { r = await call('log_workouts', { workouts: [{ date: y, name: 'C' + JSON.stringify(c).length, cardio: [{ name: 'Row', minutes: 5 }], cycle: c }] }); ok(!r.err && !/cycle/.test(r.text), 'a cycle that makes no sense is dropped, not the workout'); }
   // reading Louis's
   r = await call('get_louis_workouts', {}); const l = JSON.parse(r.text);
   ok(l.length === 1 && l[0].date === y && l[0].session === 'Push 1' && l[0].cardio.minutes === 30, 'his last 14 days, without today\'s unfinished session');

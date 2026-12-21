@@ -131,6 +131,8 @@ const MCP_TOOLS = [
     inputSchema: { type: 'object', required: ['workouts'], properties: { workouts: { type: 'array', minItems: 1, maxItems: 50, items: { type: 'object', required: ['date'], properties: {
       date: { type: 'string', description: 'The day of the workout where the user is, YYYY-MM-DD' }, name: { type: 'string', maxLength: 60, description: 'Session name, e.g. Upper Push. Needed unless this is an app object with session. Two sessions on one day need different names' },
       session: { type: 'string', description: 'App objects only: the session code, e.g. A' },
+      cycle: { type: 'object', description: 'Where the day falls in the user\'s roster cycle, when his training follows one instead of calendar weeks. Orbit groups by it. Left out: a cycle sent earlier for the workout is kept', properties: { number: { type: 'integer', minimum: 1, maximum: 9999, description: 'Which cycle, counted from the start of the programme' },
+        start: { type: 'string', description: 'First day of that cycle, YYYY-MM-DD' }, end: { type: 'string', description: 'Last day of that cycle, YYYY-MM-DD' }, label: { type: 'string', maxLength: 30, description: 'The roster day, e.g. Break 2 or Shift 3' } } },
       start: { type: 'string', description: 'Local start time, 24-hour HH:MM' }, duration_min: N('Length in minutes', 1440),
       exercises: { type: 'array', maxItems: 40, items: { type: 'object', required: ['sets'], properties: { name: { type: 'string', maxLength: 80, description: 'Needed unless this is an app object with key' },
         load: { type: 'string', enum: Object.keys(LOADS), description: 'What weight_kg means: total kg (default), kg in each hand, kg added to body weight (negative for assistance), or a machine\'s pin number' },
@@ -167,13 +169,17 @@ const isApp = w => !!w && typeof w === 'object' && typeof w.session === 'string'
 function appWorkout(w, env) { // his app's stored workout → the form friendWorkout takes. Only ticked sets count; the rest are prefilled plans
   if (w.done === false && w.date === todayLocal(env)) throw new Skip('not finished yet');
   const amt = v => typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : null, at = amt(w.startedAt) && w.startedAt < 1e14 ? local(new Date(w.startedAt).toISOString(), null, env) : null, sec = amt(w.durationSec), c = w.cardio && !Array.isArray(w.cardio) ? w.cardio : {};
-  return { date: w.date, name: str1(w.name, 60) || own(APP_SESS, w.session) || tidyKey(w.session), start: at?.date === w.date ? at.hm : null, duration_min: sec && sec <= 86400 ? sec / 60 : null,
+  return { date: w.date, cycle: w.cycle, name: str1(w.name, 60) || own(APP_SESS, w.session) || tidyKey(w.session), start: at?.date === w.date ? at.hm : null, duration_min: sec && sec <= 86400 ? sec / 60 : null,
     exercises: list1(w.exercises, 40, 'exercises').map(e => { const [unit, per] = String(e?.unit || 'reps').split('/'), k = str1(e?.key, 80);
       return { name: str1(e?.name, 80) || own(APP_EX, k) || tidyKey(k), load: e?.u === 'pin' ? 'pin' : APP_BW.has(k) ? 'added_to_body_weight' : APP_EACH.has(k) ? 'kg_each_hand' : 'kg', per: PERS.includes(per) ? per : null,
         sets: list1(e?.sets, 30, 'sets').filter(s => s?.done === true && amt(s.r)).map(s => ({ weight_kg: s.w || null, [unit === 'sec' ? 'seconds' : unit === 'm' ? 'meters' : 'reps']: s.r })) }; }).filter(e => e.sets.length), // s.t is when a set was ticked, not a length
     cardio: Array.isArray(w.cardio) ? w.cardio : amt(c.min) || amt(c.dist) ? [{ name: c.intervals ? 'Intervals' : 'Cardio', minutes: amt(c.min), km: amt(c.dist) }] : [] };
 }
-function friendWorkout(w, env) { // one workout as sent → as stored: {d, n, t, min, ex:[{n, u, p, s:[{w,r,t,m}]}], c:[{n,min,km}]}; u each|bw|pin, p side|leg|arm
+function friendCycle(c, d) { // {number, start, end, label} → {n, a, b, l}. It only sets the grouping, so one that makes no sense is dropped, never the workout
+  if (!c || !Number.isInteger(c.number) || c.number < 1 || c.number > 9999 || !isDate(c.start) || !isDate(c.end) || c.start > d || c.end < d || c.end > addDays(c.start, 60)) return null;
+  return clean({ n: c.number, a: c.start, b: c.end, l: str1(c.label, 30) || null });
+}
+function friendWorkout(w, env) { // one workout as sent → as stored: {d, n, t, min, ex:[{n, u, p, s:[{w,r,t,m}]}], c:[{n,min,km}], y:{n,a,b,l}}; y roster cycle, u each|bw|pin, p side|leg|arm
   if (!isDate(w?.date)) throw new Bad('Each workout needs a date as YYYY-MM-DD.');
   if (w.date > addDays(todayLocal(env), 1)) throw new Bad(`${w.date} is in the future.`);
   const n = str1(w.name, 60); if (!n) throw new Bad('Each workout needs a name.');
@@ -184,7 +190,7 @@ function friendWorkout(w, env) { // one workout as sent → as stored: {d, n, t,
     return clean({ n: en, u: LOADS[e.load], p: e.per ?? null, s: list1(e.sets, 30, 'sets').map(s => clean({ w: num1(s?.weight_kg, -500, 2000, 'weight_kg'), r: num1(s?.reps, 0, 1000, 'reps'), t: num1(s?.seconds, 0, 86400, 'seconds'), m: num1(s?.meters, 0, 100000, 'meters') })).filter(s => s.r || s.t || s.m) }); }).filter(e => e.s.length);
   const c = list1(w.cardio, 10, 'cardio').map(x => { const cn = str1(x?.name, 60); if (!cn) throw new Bad('Each cardio entry needs a name.'); return clean({ n: cn, min: num1(x.minutes, 0, 1440, 'minutes'), km: num1(x.km, 0, 1000, 'km') }); });
   if (!ex.length && !c.length) throw new Skip('no sets or cardio');
-  return clean({ d: w.date, n, t: w.start ?? null, min: num1(w.duration_min, 0, 1440, 'duration_min'), ex, c });
+  return clean({ d: w.date, n, t: w.start ?? null, min: num1(w.duration_min, 0, 1440, 'duration_min'), ex, c, y: friendCycle(w.cycle, w.date) });
 }
 async function friendFile(env, b, mutate, msg) { // read, change, write back; the same rules as writeMonth
   const branch = env.GH_BRANCH || 'main';
@@ -227,8 +233,8 @@ async function mcpCall(env, name, a) {
       try { ws.push(friendWorkout(isApp(w) ? appWorkout(w, env) : w, env)); } catch (e) { if (e instanceof Skip) skipped.push(`${id} (${e.message})`); else if (e instanceof Bad) bad.push(`${id}: ${e.message}`); else throw e; } }
     const rest = (skipped.length ? ` Skipped: ${skipped.join('; ')}.` : '') + (bad.length ? ` NOT saved, fix and send again: ${bad.join(' ')}` : '');
     if (!ws.length) { if (bad.length) throw new Bad(rest.trim()); return 'Nothing to save.' + rest; }
-    await friendFile(env, b, items => { for (const w of ws) items[wkKey(w.d, w.n)] = w; }, `Friend: ${ws.length} workout${ws.length === 1 ? '' : 's'}`);
-    return 'Saved to Louis\'s Orbit: ' + ws.map(w => `${w.d} ${w.n} (${w.ex.reduce((n, e) => n + e.s.length, 0)} sets${w.c.length ? ', cardio' : ''})`).join('; ') + '.' + rest;
+    await friendFile(env, b, items => { for (const w of ws) { const k = wkKey(w.d, w.n); if (!w.y && items[k]?.y) w.y = items[k].y; items[k] = w; } }, `Friend: ${ws.length} workout${ws.length === 1 ? '' : 's'}`);
+    return 'Saved to Louis\'s Orbit: ' + ws.map(w => `${w.d} ${w.n} (${w.ex.reduce((n, e) => n + e.s.length, 0)} sets${w.c.length ? ', cardio' : ''}${w.y ? `, cycle ${w.y.n}` : ''})`).join('; ') + '.' + rest;
   }
   if (name === 'delete_workout') {
     if (!isDate(a.date) || !str1(a.name, 60)) throw new Bad('Give the date (YYYY-MM-DD) and the name.');
