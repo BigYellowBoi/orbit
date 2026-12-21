@@ -642,7 +642,7 @@ const ACT = {
   nxcancel: () => closeNewEx(),
   nxadd: () => addNewEx(),
   exqclear: () => { ui.exQ = ''; const i = $('#exq'); if (i) { i.value = ''; i.blur(); } filterEx(); }, // clearing never brings the keyboard up (v1.44)
-  editex: el => { const prev = ui.editEx; ui.editEx = el.dataset.id || null; if (prev && prev !== ui.editEx && (blankEx(prev) || S().ex[prev]?.fresh)) { delete S().ex[prev]; saveSettings(); } render(true); if (ui.editEx) reveal('#exlist [data-edit]', 0, true); }, // leaving a new exercise unsaved (Discard, or opening another) drops it; an opened editor scrolls fully into view, Save included
+  editex: el => { const prev = ui.editEx; ui.editEx = el.dataset.id || null; ui.exMoreOpen = null; if (prev && prev !== ui.editEx && (blankEx(prev) || S().ex[prev]?.fresh)) { delete S().ex[prev]; saveSettings(); } render(true); if (ui.editEx) reveal('#exlist [data-edit]', 0, true); }, // leaving a new exercise unsaved (Discard, or opening another) drops it; an opened editor scrolls fully into view, Save included
   saveex: el => {
     const x = S().ex[el.dataset.id]; if (!x) return; const x0 = clone(x); delete x.fresh;
     x.name = ($('#xe_n').value || '').trim() || x.name; x.g = $('#xe_g').value; x.u = $('#xe_u').value;
@@ -1082,6 +1082,7 @@ document.addEventListener('keydown', ev => {
     if (ev.shiftKey ? k <= 0 : k === f.length - 1) { ev.preventDefault(); f[ev.shiftKey ? f.length - 1 : 0].focus(); }
   }
 });
+document.addEventListener('toggle', ev => { const d = ev.target; if (d.matches?.('details[data-xmore]')) ui.exMoreOpen = d.open ? d.dataset.xmore : null; }, true); // v1.137: the editor's More options stays as left through re-renders
 document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && $('#picksheet')) { ui.pick = null; $('#picksheet').remove(); pickKb(false); } });
 document.addEventListener('keydown', ev => { if (ev.key === 'Enter' && ev.target.id === 'exq') { ev.preventDefault(); ev.target.blur(); } });
 document.addEventListener('input', ev => { const el = ev.target; if (el.matches?.('select[data-in="swapex"]')) INP.swapex(el); }); // iOS: act on the pick itself; the re-render detaches the select, so its later change event goes nowhere

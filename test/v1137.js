@@ -71,6 +71,14 @@ const ok = (c, msg) => { if (c) passes++; else { fails++; console.log('FAIL', ms
     await open(); await p.click('[data-act="nxadd"]');
     const kept = await p.evaluate(() => { sweepSettings(); return Object.values(S().ex).some(x => x.name === 'New exercise'); });
     ok(kept, `${label}: an exercise added as "New exercise" isn't swept`);
+    // audit fixes: editor folds extra fields, switches say which option is on
+    await p.click(`#exlist li.exrow[data-id="${id}"] [data-act="editex"]`); await p.waitForSelector('#exlist [data-edit] details.xmore');
+    ok(!(await p.evaluate(() => $('#exlist details.xmore').open)), `${label}: More options starts closed`);
+    ok(await p.evaluate(() => !!$('#xe_note') && !!$('#xe_rest')), `${label}: folded fields are still in the editor`);
+    await p.click('#exlist details.xmore > summary'); await p.evaluate(() => render(true));
+    ok(await p.evaluate(() => $('#exlist details.xmore').open), `${label}: More options stays open through a render`);
+    await p.evaluate(() => { ui.planTab = 'targets'; render(true); });
+    ok(await p.evaluate(() => [...document.querySelectorAll('.seg[role="group"] button')].every(b => b.getAttribute('aria-pressed') === String(b.classList.contains('on')))), `${label}: seg buttons carry aria-pressed`);
     ok(!errs.length, `${label}: no page errors ` + errs.join('; '));
     await p.close();
   }

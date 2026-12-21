@@ -905,6 +905,15 @@ body:has(#updp) .fab { bottom: calc(var(--tabh) + max(8px, calc(env(safe-area-in
 .dlg-f .btn:disabled { opacity: .4; }
 .rows > li.exrow { border-radius: var(--r-sm); transition: background-color .6s var(--ease-ios), box-shadow .6s var(--ease-ios); }
 .rows > li.exrow.justadded { background-color: var(--accent-soft); box-shadow: 0 0 0 8px var(--accent-soft); } /* the row just added glows for a moment */
+/* v1.137 audit fixes: small controls get a 44 px tap area (fix 1); the exercise editor folds its extra fields (fix 3) */
+.seg button { min-height: var(--h-sm); position: relative; }
+.seg button::after { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 44px; transform: translateY(-50%); }
+.dn-a, .ed-x { position: relative; }
+.dn-a::after, .ed-x::after, .srch-x::after { content: ''; position: absolute; left: 50%; top: 50%; width: max(100%, 44px); height: max(100%, 44px); transform: translate(-50%, -50%); }
+details.xmore { margin-top: 12px; }
+details.xmore > summary { min-height: var(--h-md); font-size: 15px; gap: 4px; }
+details.xmore > summary .muted { color: var(--ink-3); font-weight: 500; }
+details.xmore > .fields { margin-top: 8px; }
 /* Motion stops under Reduce Motion (the ring scroll effect is driven by scroll, not time, so it stays) */
 @media (prefers-reduced-motion: reduce) {
   *:not(.rfx, .rfx *), *:not(.rfx, .rfx *)::before, *:not(.rfx, .rfx *)::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
