@@ -130,6 +130,10 @@ function doneHero(w, idx, o) { // today after Done: a summary, with the log one 
     ${prs.length ? `<div class="chips">${prs.slice(0, 6).map(p => `<span class="pill acc">${esc(exDef(p.id).name)} ${esc(fmtSet(p.id, p.s))}</span>`).join('')}</div>` : ''}
     <button class="btn wide ghost" data-act="edittoday">Edit log</button></section>`;
 }
+const daysBetween = (a, b) => Math.round((toUTC(b) - toUTC(a)) / 864e5);
+function restRuns(dates) { // v1.140: sorted planned rest dates → [from, to] runs of consecutive days, so a trip away shows as one chip
+  const r = []; for (const d of dates) { const last = r[r.length - 1]; if (last && addDays(last[1], 1) === d) last[1] = d; else r.push([d, d]); } return r;
+}
 function stripHTML() { // the next days; tap one to plan it as a rest day (or undo that)
   const up = upcoming(Math.max(5, order().length + 1)), t = today(), pick = up.find((u, i) => i > 0 && u.date === ui.restPick);
   const later = (S().restPlan || []).filter(d => d >= t).sort(), lab = d => `${fmtDow(d)} ${fmtDate(d)}`;
@@ -143,9 +147,10 @@ function stripHTML() { // the next days; tap one to plan it as a rest day (or un
       ${open ? `<div class="pickswap"><span class="xs muted">The rotation carries on from it, skipping anything between.</span><div class="chips">${trainIds().map(id => `<button class="chip ${id === cur ? 'on' : ''}" data-act="swapsess" data-date="${pick.date}" data-id="${id}">${esc(sessDef(id).name)}</button>`).join('')}</div></div>` : ''}</div>`;
   }
   if (ui.restPlanOpen) h += `<section class="card"><div class="card-h"><h2>Planned rest days</h2></div>
-    ${later.length ? `<div class="chips">${later.map(d => `<span class="pill plain restchip">${esc(lab(d))}<button class="ed-x sm" data-act="restoff" data-date="${d}" aria-label="Remove rest on ${esc(lab(d))}">${ICON.x}</button></span>`).join('')}</div>` : '<p class="xs muted">None yet.</p>'}
-    <div class="restadd"><label class="fl">Add a day<input class="in" type="date" id="restadd" data-in="restadd" value="${ui.restDraft || ''}" min="${STATE.w[t] && !emptyW(STATE.w[t]) ? addDays(t, 1) : t}"></label><button class="btn" data-act="restaddgo" ${ui.restDraft ? '' : 'disabled'}>Add</button></div>
-    <p class="xs muted">Tap a day above for this week, or pick any date here. On a planned rest day the rotation waits, so the sessions after it move back a day. If a rest slot from your rotation is due that day, the planned rest just fills it.</p></section>`;
+    ${later.length ? `<div class="chips">${restRuns(later).map(([a, b]) => { const one = a === b, l = one ? lab(a) : `${fmtDate(a)} to ${fmtDate(b)} · ${daysBetween(a, b) + 1} days`;
+      return `<span class="pill plain restchip">${esc(l)}<button class="ed-x sm" data-act="restoffr" data-from="${a}" data-to="${b}" aria-label="Remove rest ${esc(one ? 'on ' + lab(a) : l)}">${ICON.x}</button></span>`; }).join('')}</div>` : '<p class="xs muted">None yet.</p>'}
+    <div class="restadd"><label class="fl">From<input class="in" type="date" id="restadd" data-in="restadd" value="${ui.restDraft || ''}" min="${STATE.w[t] && !emptyW(STATE.w[t]) ? addDays(t, 1) : t}"></label><label class="fl">To<input class="in" type="date" id="restto" data-in="restto" value="${ui.restTo || ''}" min="${ui.restDraft || t}" placeholder="optional"></label><button class="btn" data-act="restaddgo" ${ui.restDraft ? '' : 'disabled'}>Add</button></div>
+    <p class="xs muted">Tap a day above for this week, or pick dates here. Leave To blank for one day; a range (a trip away) plans every day in it. On a planned rest day the rotation waits, so the sessions after it move back a day. If a rest slot from your rotation is due that day, the planned rest just fills it.</p></section>`;
   return h + `</section>`;
 }
 function oneOffRestHero(t, sid) { // today was planned as a rest day

@@ -493,8 +493,9 @@ const ACT = {
   hsweek: el => { ui.hsOff = Math.max(0, (ui.hsOff || 0) + +el.dataset.d); render(true); }, // 1 = a week further back
   hstrend: el => { navOpen('trend', { m: el.dataset.m, d: today() }); ui.per = '6M'; render(true); }, // WHOOP's View trend: six months
   partial: el => { const d = el.dataset.date, v = el.dataset.v === '1', m = S().partial = S().partial || {}; if (m[d] === v) delete m[d]; else m[d] = v; saveSettings(); render(true); }, // tap the chosen answer again to clear it
-  restplan: () => { ui.restPlanOpen = !ui.restPlanOpen; ui.restPick = null; ui.restDraft = null; render(true); },
-  restaddgo: () => { const v = $('#restadd')?.value || ui.restDraft; ui.restDraft = null; if (v) setRest(v, true); },
+  restplan: () => { ui.restPlanOpen = !ui.restPlanOpen; ui.restPick = null; ui.restDraft = null; ui.restTo = null; render(true); },
+  restaddgo: () => { const v = $('#restadd')?.value || ui.restDraft, to = $('#restto')?.value || ui.restTo; ui.restDraft = null; ui.restTo = null; if (!v) return; if (to && to !== v) setRestRange(v, to, true); else setRest(v, true); },
+  restoffr: el => el.dataset.from === el.dataset.to ? setRest(el.dataset.from, false) : setRestRange(el.dataset.from, el.dataset.to, false),
   picktoday: () => { ui.pickSess = 'today'; render(true); },
   setnext: el => { S().rotOverride = { id: el.dataset.id, from: today() }; if (S().sessSwap) delete S().sessSwap[today()]; ui.pickSess = null; saveSettings(); render(true); },
   picksess: el => { ui.pickSess = el.dataset.id; render(true); },
@@ -676,6 +677,15 @@ function setRest(date, on) { // plan or unplan a one-off rest day; past dates dr
   S().restPlan = a.sort(); ui.restPick = null; saveSettings();
   toast(on ? `Rest planned for ${esc(fmtDow(date))} ${esc(fmtDate(date))}` : 'Planned rest removed'); render(true);
 }
+function setRestRange(from, to, on) { // v1.140: plan or unplan every day from..to (a trip away); logged days are left alone
+  const t = today(); if (to < from) [from, to] = [to, from]; if (to < t) return; if (from < t) from = t;
+  const n = daysBetween(from, to) + 1; if (on && n > 120) { toast('Pick a range of 120 days or less'); return; }
+  const days = []; for (let d = from; d <= to; d = addDays(d, 1)) days.push(d);
+  const logged = on ? days.filter(d => STATE.w[d] && !emptyW(STATE.w[d])) : [], add = days.filter(d => !logged.includes(d));
+  const a = (S().restPlan || []).filter(d => d >= t && !days.includes(d)); if (on) { a.push(...add); if (S().sessSwap) add.forEach(d => delete S().sessSwap[d]); }
+  S().restPlan = a.sort(); ui.restPick = null; saveSettings();
+  toast(on ? `Rest planned for ${add.length} day${add.length === 1 ? '' : 's'}, ${esc(fmtDate(from))} to ${esc(fmtDate(to))}${logged.length ? ` (${logged.length} logged day${logged.length === 1 ? '' : 's'} left out)` : ''}` : 'Planned rest removed'); render(true);
+}
 function setSwap(date, id) { // v1.70: a different session on one day ahead (id null undoes it); the rotation carries on from it
   const t = today(); if (!date || date < t) return;
   if (id && STATE.w[date] && !emptyW(STATE.w[date])) { toast('That day is already logged'); return; }
@@ -685,7 +695,8 @@ function setSwap(date, id) { // v1.70: a different session on one day ahead (id 
   toast(id ? `${esc(sessDef(id).name)} on ${esc(fmtDow(date))} ${esc(fmtDate(date))}` : 'Back to your rotation'); render(true);
 }
 const INP = {
-  restadd: el => { ui.restDraft = el.value || null; const b = $('[data-act="restaddgo"]'); if (b) b.disabled = !el.value; }, // v1.120: iOS fills today and fires change as its picker opens, so the pick waits for Add (no re-render here, or the picker closes)
+  restadd: el => { ui.restDraft = el.value || null; const b = $('[data-act="restaddgo"]'); if (b) b.disabled = !el.value; const to = $('#restto'); if (to) to.min = el.value || today(); }, // v1.120: iOS fills today and fires change as its picker opens, so the pick waits for Add (no re-render here, or the picker closes)
+  restto: el => { ui.restTo = el.value || null; }, // v1.140: no re-render here either (iOS date picker)
   injstart: el => { if (ui.injForm) ui.injForm.start = el.value; },
   injnote: el => { if (ui.injForm) ui.injForm.note = el.value; },
   injadd: el => { const i = S().inj?.[el.dataset.id], id = el.value; if (!i || !id) return; i.ex = { ...(i.ex || {}), [id]: 'adj' }; saveSettings(); toast(`${esc(exDef(id).name)} added`); render(true); },

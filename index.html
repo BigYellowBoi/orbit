@@ -964,6 +964,9 @@ details.xmore > summary { min-height: var(--h-md); font-size: 15px; gap: 4px; }
 details.xmore > summary .muted { color: var(--ink-3); font-weight: 500; }
 details.xmore > .fields { margin-top: 8px; }
 details.xmore[open] > summary .xm-more, details.xmore:not([open]) > summary .xm-less { display: none; } /* v1.139: the label says what a tap does: Less options while open */
+/* v1.140: Plan rest takes From and To; two date fields side by side, Add under them on a phone */
+.restadd { flex-wrap: wrap; } .restadd .fl { flex: 1 1 130px; min-width: 0; } .restadd .btn { flex: 1 0 100%; min-height: var(--h-lg); }
+@media (min-width: 600px) { .restadd .btn { flex: none; } }
 /* Motion stops under Reduce Motion (the ring scroll effect is driven by scroll, not time, so it stays) */
 @media (prefers-reduced-motion: reduce) {
   *:not(.rfx, .rfx *), *:not(.rfx, .rfx *)::before, *:not(.rfx, .rfx *)::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
@@ -1103,7 +1106,7 @@ function emptyData() { return { settings: defaultSettings(), w: {}, d: {}, v: 0 
 /* ============================================================
    STATE
    ============================================================ */
-const APP_VERSION = '1.139'; // from VERSION, filled in by tools/build.sh
+const APP_VERSION = '1.140'; // from VERSION, filled in by tools/build.sh
 const verNum = v => String(v).split('.').map(Number); // compare 1.10 > 1.9 properly
 const newerVer = (a, b) => { const x = verNum(a), y = verNum(b); for (let i = 0; i < Math.max(x.length, y.length); i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
 const STATE = emptyData();
@@ -3050,6 +3053,10 @@ function doneHero(w, idx, o) { // today after Done: a summary, with the log one 
     ${prs.length ? `<div class="chips">${prs.slice(0, 6).map(p => `<span class="pill acc">${esc(exDef(p.id).name)} ${esc(fmtSet(p.id, p.s))}</span>`).join('')}</div>` : ''}
     <button class="btn wide ghost" data-act="edittoday">Edit log</button></section>`;
 }
+const daysBetween = (a, b) => Math.round((toUTC(b) - toUTC(a)) / 864e5);
+function restRuns(dates) { // v1.140: sorted planned rest dates → [from, to] runs of consecutive days, so a trip away shows as one chip
+  const r = []; for (const d of dates) { const last = r[r.length - 1]; if (last && addDays(last[1], 1) === d) last[1] = d; else r.push([d, d]); } return r;
+}
 function stripHTML() { // the next days; tap one to plan it as a rest day (or undo that)
   const up = upcoming(Math.max(5, order().length + 1)), t = today(), pick = up.find((u, i) => i > 0 && u.date === ui.restPick);
   const later = (S().restPlan || []).filter(d => d >= t).sort(), lab = d => `${fmtDow(d)} ${fmtDate(d)}`;
@@ -3063,9 +3070,10 @@ function stripHTML() { // the next days; tap one to plan it as a rest day (or un
       ${open ? `<div class="pickswap"><span class="xs muted">The rotation carries on from it, skipping anything between.</span><div class="chips">${trainIds().map(id => `<button class="chip ${id === cur ? 'on' : ''}" data-act="swapsess" data-date="${pick.date}" data-id="${id}">${esc(sessDef(id).name)}</button>`).join('')}</div></div>` : ''}</div>`;
   }
   if (ui.restPlanOpen) h += `<section class="card"><div class="card-h"><h2>Planned rest days</h2></div>
-    ${later.length ? `<div class="chips">${later.map(d => `<span class="pill plain restchip">${esc(lab(d))}<button class="ed-x sm" data-act="restoff" data-date="${d}" aria-label="Remove rest on ${esc(lab(d))}">${ICON.x}</button></span>`).join('')}</div>` : '<p class="xs muted">None yet.</p>'}
-    <div class="restadd"><label class="fl">Add a day<input class="in" type="date" id="restadd" data-in="restadd" value="${ui.restDraft || ''}" min="${STATE.w[t] && !emptyW(STATE.w[t]) ? addDays(t, 1) : t}"></label><button class="btn" data-act="restaddgo" ${ui.restDraft ? '' : 'disabled'}>Add</button></div>
-    <p class="xs muted">Tap a day above for this week, or pick any date here. On a planned rest day the rotation waits, so the sessions after it move back a day. If a rest slot from your rotation is due that day, the planned rest just fills it.</p></section>`;
+    ${later.length ? `<div class="chips">${restRuns(later).map(([a, b]) => { const one = a === b, l = one ? lab(a) : `${fmtDate(a)} to ${fmtDate(b)} · ${daysBetween(a, b) + 1} days`;
+      return `<span class="pill plain restchip">${esc(l)}<button class="ed-x sm" data-act="restoffr" data-from="${a}" data-to="${b}" aria-label="Remove rest ${esc(one ? 'on ' + lab(a) : l)}">${ICON.x}</button></span>`; }).join('')}</div>` : '<p class="xs muted">None yet.</p>'}
+    <div class="restadd"><label class="fl">From<input class="in" type="date" id="restadd" data-in="restadd" value="${ui.restDraft || ''}" min="${STATE.w[t] && !emptyW(STATE.w[t]) ? addDays(t, 1) : t}"></label><label class="fl">To<input class="in" type="date" id="restto" data-in="restto" value="${ui.restTo || ''}" min="${ui.restDraft || t}" placeholder="optional"></label><button class="btn" data-act="restaddgo" ${ui.restDraft ? '' : 'disabled'}>Add</button></div>
+    <p class="xs muted">Tap a day above for this week, or pick dates here. Leave To blank for one day; a range (a trip away) plans every day in it. On a planned rest day the rotation waits, so the sessions after it move back a day. If a rest slot from your rotation is due that day, the planned rest just fills it.</p></section>`;
   return h + `</section>`;
 }
 function oneOffRestHero(t, sid) { // today was planned as a rest day
@@ -5008,8 +5016,9 @@ const ACT = {
   hsweek: el => { ui.hsOff = Math.max(0, (ui.hsOff || 0) + +el.dataset.d); render(true); }, // 1 = a week further back
   hstrend: el => { navOpen('trend', { m: el.dataset.m, d: today() }); ui.per = '6M'; render(true); }, // WHOOP's View trend: six months
   partial: el => { const d = el.dataset.date, v = el.dataset.v === '1', m = S().partial = S().partial || {}; if (m[d] === v) delete m[d]; else m[d] = v; saveSettings(); render(true); }, // tap the chosen answer again to clear it
-  restplan: () => { ui.restPlanOpen = !ui.restPlanOpen; ui.restPick = null; ui.restDraft = null; render(true); },
-  restaddgo: () => { const v = $('#restadd')?.value || ui.restDraft; ui.restDraft = null; if (v) setRest(v, true); },
+  restplan: () => { ui.restPlanOpen = !ui.restPlanOpen; ui.restPick = null; ui.restDraft = null; ui.restTo = null; render(true); },
+  restaddgo: () => { const v = $('#restadd')?.value || ui.restDraft, to = $('#restto')?.value || ui.restTo; ui.restDraft = null; ui.restTo = null; if (!v) return; if (to && to !== v) setRestRange(v, to, true); else setRest(v, true); },
+  restoffr: el => el.dataset.from === el.dataset.to ? setRest(el.dataset.from, false) : setRestRange(el.dataset.from, el.dataset.to, false),
   picktoday: () => { ui.pickSess = 'today'; render(true); },
   setnext: el => { S().rotOverride = { id: el.dataset.id, from: today() }; if (S().sessSwap) delete S().sessSwap[today()]; ui.pickSess = null; saveSettings(); render(true); },
   picksess: el => { ui.pickSess = el.dataset.id; render(true); },
@@ -5191,6 +5200,15 @@ function setRest(date, on) { // plan or unplan a one-off rest day; past dates dr
   S().restPlan = a.sort(); ui.restPick = null; saveSettings();
   toast(on ? `Rest planned for ${esc(fmtDow(date))} ${esc(fmtDate(date))}` : 'Planned rest removed'); render(true);
 }
+function setRestRange(from, to, on) { // v1.140: plan or unplan every day from..to (a trip away); logged days are left alone
+  const t = today(); if (to < from) [from, to] = [to, from]; if (to < t) return; if (from < t) from = t;
+  const n = daysBetween(from, to) + 1; if (on && n > 120) { toast('Pick a range of 120 days or less'); return; }
+  const days = []; for (let d = from; d <= to; d = addDays(d, 1)) days.push(d);
+  const logged = on ? days.filter(d => STATE.w[d] && !emptyW(STATE.w[d])) : [], add = days.filter(d => !logged.includes(d));
+  const a = (S().restPlan || []).filter(d => d >= t && !days.includes(d)); if (on) { a.push(...add); if (S().sessSwap) add.forEach(d => delete S().sessSwap[d]); }
+  S().restPlan = a.sort(); ui.restPick = null; saveSettings();
+  toast(on ? `Rest planned for ${add.length} day${add.length === 1 ? '' : 's'}, ${esc(fmtDate(from))} to ${esc(fmtDate(to))}${logged.length ? ` (${logged.length} logged day${logged.length === 1 ? '' : 's'} left out)` : ''}` : 'Planned rest removed'); render(true);
+}
 function setSwap(date, id) { // v1.70: a different session on one day ahead (id null undoes it); the rotation carries on from it
   const t = today(); if (!date || date < t) return;
   if (id && STATE.w[date] && !emptyW(STATE.w[date])) { toast('That day is already logged'); return; }
@@ -5200,7 +5218,8 @@ function setSwap(date, id) { // v1.70: a different session on one day ahead (id 
   toast(id ? `${esc(sessDef(id).name)} on ${esc(fmtDow(date))} ${esc(fmtDate(date))}` : 'Back to your rotation'); render(true);
 }
 const INP = {
-  restadd: el => { ui.restDraft = el.value || null; const b = $('[data-act="restaddgo"]'); if (b) b.disabled = !el.value; }, // v1.120: iOS fills today and fires change as its picker opens, so the pick waits for Add (no re-render here, or the picker closes)
+  restadd: el => { ui.restDraft = el.value || null; const b = $('[data-act="restaddgo"]'); if (b) b.disabled = !el.value; const to = $('#restto'); if (to) to.min = el.value || today(); }, // v1.120: iOS fills today and fires change as its picker opens, so the pick waits for Add (no re-render here, or the picker closes)
+  restto: el => { ui.restTo = el.value || null; }, // v1.140: no re-render here either (iOS date picker)
   injstart: el => { if (ui.injForm) ui.injForm.start = el.value; },
   injnote: el => { if (ui.injForm) ui.injForm.note = el.value; },
   injadd: el => { const i = S().inj?.[el.dataset.id], id = el.value; if (!i || !id) return; i.ex = { ...(i.ex || {}), [id]: 'adj' }; saveSettings(); toast(`${esc(exDef(id).name)} added`); render(true); },
