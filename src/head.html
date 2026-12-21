@@ -893,6 +893,18 @@ body:has(#updp) .fab { bottom: calc(var(--tabh) + max(8px, calc(env(safe-area-in
 .page-h.ctl { justify-content: space-between; align-items: center; flex-wrap: nowrap; }
 /* Rearranging a log: every card shows only its header line while a drag is on (v1.133) */
 .exs.reo-shut > .ex:not(.shut) > :not(.ex-h) { display: none; }
+/* Popup (v1.137, + Exercise): centred in the space above the keyboard; Cancel bottom left, Add bottom right */
+.dlg-bg { position: fixed; inset: 0; z-index: 900; display: flex; align-items: center; justify-content: center; padding: 16px 16px calc(16px + var(--kb, 0px)); box-sizing: border-box; background: rgba(0, 0, 0, 0); transition: background .18s var(--ease-ios); overscroll-behavior: contain; }
+.dlg-bg.on { background: rgba(0, 0, 0, .62); }
+.dlg { width: 100%; max-width: 400px; box-sizing: border-box; padding: 20px; border-radius: var(--r-xl); background: var(--card-bg); border: 1px solid var(--card-line); display: flex; flex-direction: column; gap: 16px; opacity: 0; transform: scale(.96); transition: opacity .18s var(--ease-ios), transform .18s var(--ease-ios); }
+.dlg-bg.on .dlg { opacity: 1; transform: none; }
+.dlg h3 { margin: 0; font: 600 17px var(--f-body); color: var(--ink); letter-spacing: 0; }
+.dlg .in { min-height: var(--h-lg); font-size: 17px; }
+.dlg-f { display: flex; justify-content: space-between; gap: 12px; }
+.dlg-f .btn { flex: 1; min-height: var(--h-lg); border-radius: var(--r-md); font-size: 15px; }
+.dlg-f .btn:disabled { opacity: .4; }
+.rows > li.exrow { border-radius: var(--r-sm); transition: background-color .6s var(--ease-ios), box-shadow .6s var(--ease-ios); }
+.rows > li.exrow.justadded { background-color: var(--accent-soft); box-shadow: 0 0 0 8px var(--accent-soft); } /* the row just added glows for a moment */
 /* Motion stops under Reduce Motion (the ring scroll effect is driven by scroll, not time, so it stays) */
 @media (prefers-reduced-motion: reduce) {
   *:not(.rfx, .rfx *), *:not(.rfx, .rfx *)::before, *:not(.rfx, .rfx *)::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }

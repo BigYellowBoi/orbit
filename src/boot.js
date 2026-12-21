@@ -424,8 +424,8 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
    ACTIONS
    ============================================================ */
 const logW = () => STATE.w[ui.logDate || today()];
-function blankEx(id) { // a "New exercise" made by + Exercise and never filled in or used
-  const x = S().ex[id]; if (!x || !/^x/.test(id) || x.name !== 'New exercise' || x.g !== 'other' || (x.base && x.base.r) || x.note) return false;
+function blankEx(id) { // a "New exercise" made by the old + Exercise (before v1.137) and never saved; one named in the popup is kept
+  const x = S().ex[id]; if (!x || !x.fresh || !/^x/.test(id) || x.name !== 'New exercise' || x.g !== 'other' || (x.base && x.base.r) || x.note) return false;
   return !Object.values(S().prog.sessions).some(sd => sd.items.some(it => it.ex === id)) && !Object.values(STATE.w).some(w => (w.ex || []).some(e => e.id === id));
 }
 function syncSets() { let ch = false; for (const sd of Object.values(S().prog.sessions)) for (const it of sd.items) { const n = defSets(it.ex); if (it.sets !== n) { it.sets = n; ch = true; } } return ch; } // Plan items mirror the exercise's count
@@ -638,11 +638,9 @@ const ACT = {
   addsess: () => { const id = 's' + Date.now().toString(36); ui.openSess.add(id); S().prog.sessions[id] = { name: 'New session', focus: '', items: [] }; S().prog.order.push(id); saveSettings(); render(true); reveal(`.sess[data-id="${id}"]`); },
   delsess: el => { const id = el.dataset.id; S().prog.order = S().prog.order.filter(x => x !== id); delete S().prog.sessions[id]; ui.confirm = null; saveSettings(); render(true); },
   remitem: el => { sessDef(el.dataset.id).items.splice(+el.dataset.j, 1); saveSettings(); render(true); },
-  newex: () => { // one blank at a time: a second tap goes back to the one already made
-    let id = Object.keys(S().ex).find(blankEx);
-    if (!id) { id = 'x' + Date.now().toString(36); S().ex[id] = { ...X('New exercise', 'other', 'kg', 90, 8, 12, null, null), fresh: 1 }; saveSettings(); }
-    ui.editEx = id; render(true); reveal('#exlist [data-edit]');
-  },
+  newex: () => openNewEx(), // v1.137: a popup with the name selected, not a blank editor further down the list
+  nxcancel: () => closeNewEx(),
+  nxadd: () => addNewEx(),
   exqclear: () => { ui.exQ = ''; const i = $('#exq'); if (i) { i.value = ''; i.blur(); } filterEx(); }, // clearing never brings the keyboard up (v1.44)
   editex: el => { const prev = ui.editEx; ui.editEx = el.dataset.id || null; if (prev && prev !== ui.editEx && (blankEx(prev) || S().ex[prev]?.fresh)) { delete S().ex[prev]; saveSettings(); } render(true); if (ui.editEx) reveal('#exlist [data-edit]', 0, true); }, // leaving a new exercise unsaved (Discard, or opening another) drops it; an opened editor scrolls fully into view, Save included
   saveex: el => {
@@ -1040,6 +1038,50 @@ function pickKb(on) { // keep the sheet's bottom on the keyboard's top, so the w
   const f = pickKb.f || (pickKb.f = () => { const s = $('#picksheet'); if (s) s.style.setProperty('--kb', Math.max(0, innerHeight - vv.height - vv.offsetTop) + 'px'); });
   vv.removeEventListener('resize', f); vv.removeEventListener('scroll', f); if (on) { vv.addEventListener('resize', f); vv.addEventListener('scroll', f); f(); }
 }
+/* v1.137: + Exercise on Plan → Exercises opens a popup on <body> (outside #view, so no render touches it): the name starts
+   selected, so typing replaces it. Cancel (bottom left) or Add (bottom right); Enter adds, Escape or a tap outside cancels.
+   The exercise is only made on Add, then the list scrolls to its row, which glows briefly. */
+function openNewEx() {
+  if ($('#nxdlg')) { $('#nx_n')?.focus(); return; }
+  const bg = document.createElement('div'); bg.id = 'nxdlg'; bg.className = 'dlg-bg';
+  bg.innerHTML = `<form class="dlg" role="dialog" aria-modal="true" aria-labelledby="nx_t" novalidate>
+    <h3 id="nx_t">New exercise</h3>
+    <label class="fl">Name<input class="in left" id="nx_n" value="New exercise" autocomplete="off" autocorrect="off" autocapitalize="words" spellcheck="false" enterkeyhint="done" maxlength="60"></label>
+    <div class="dlg-f"><button type="button" class="btn ghost" data-act="nxcancel">Cancel</button><button type="submit" class="btn" data-act="nxadd">Add</button></div>
+  </form>`;
+  document.body.appendChild(bg);
+  bg.addEventListener('click', ev => { if (ev.target === bg) closeNewEx(); }); // a tap outside the popup cancels
+  bg.addEventListener('submit', ev => { ev.preventDefault(); addNewEx(); });
+  const i = $('#nx_n'), go = $('[data-act="nxadd"]', bg);
+  i.addEventListener('input', () => { go.disabled = !i.value.trim(); });
+  i.focus(); i.select(); try { i.setSelectionRange(0, i.value.length); } catch (e) { } // inside the tap, so iOS raises the keyboard with the text selected
+  dlgKb(true); requestAnimationFrame(() => bg.classList.add('on'));
+}
+function closeNewEx() {
+  const bg = $('#nxdlg'); if (!bg) return; bg.remove(); dlgKb(false);
+  const b = $('[data-act="newex"]'); if (b) b.focus({ preventScroll: true }); // focus goes back to + Exercise
+}
+function addNewEx() {
+  const name = ($('#nx_n')?.value || '').trim(); if (!name) return;
+  const id = 'x' + Date.now().toString(36); S().ex[id] = X(name, 'other', 'kg', 90, 8, 12, null, null);
+  closeNewEx(); saveSettings();
+  ui.exQ = ''; render(true); // a search that would hide the new row is cleared
+  const row = $(`#exlist li.exrow[data-id="${id}"]`); if (!row) return;
+  reveal(row, 0); row.classList.add('justadded'); setTimeout(() => row.classList.remove('justadded'), 1600);
+}
+function dlgKb(on) { // keep the popup centred in the space above the keyboard
+  const vv = window.visualViewport; if (!vv) return;
+  const f = dlgKb.f || (dlgKb.f = () => { const d = $('#nxdlg'); if (d) d.style.setProperty('--kb', Math.max(0, innerHeight - vv.height - vv.offsetTop) + 'px'); });
+  vv.removeEventListener('resize', f); vv.removeEventListener('scroll', f); if (on) { vv.addEventListener('resize', f); vv.addEventListener('scroll', f); f(); }
+}
+document.addEventListener('keydown', ev => {
+  const bg = $('#nxdlg'); if (!bg) return;
+  if (ev.key === 'Escape') { ev.preventDefault(); closeNewEx(); return; }
+  if (ev.key === 'Tab') { // focus stays inside the popup
+    const f = [...bg.querySelectorAll('input, button:not([disabled])')], k = f.indexOf(document.activeElement);
+    if (ev.shiftKey ? k <= 0 : k === f.length - 1) { ev.preventDefault(); f[ev.shiftKey ? f.length - 1 : 0].focus(); }
+  }
+});
 document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && $('#picksheet')) { ui.pick = null; $('#picksheet').remove(); pickKb(false); } });
 document.addEventListener('keydown', ev => { if (ev.key === 'Enter' && ev.target.id === 'exq') { ev.preventDefault(); ev.target.blur(); } });
 document.addEventListener('input', ev => { const el = ev.target; if (el.matches?.('select[data-in="swapex"]')) INP.swapex(el); }); // iOS: act on the pick itself; the re-render detaches the select, so its later change event goes nowhere
