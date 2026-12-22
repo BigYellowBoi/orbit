@@ -118,11 +118,11 @@ const GARMIN_M = (() => {
     return Math.min(1, Math.max(0, (nowMin - o) / (1440 - o)));
   }
   function cons(days, d) { // sleep consistency (engine.js sleepCons): last night vs each of the 3 before, noon-to-noon minutes in the same state
-    const N = [];
-    for (let i = 3; i >= 0; i--) { const x = days[addD(d, -i)] || {}, a = clockM(x.on), b = clockM(x.off); if (a == null || b == null || b <= a) return null; N.push({ a, b, q: 1 - Math.min(1, (x.aw || 0) / (b - a)) }); }
-    const p = (n, m) => m >= n.a && m < n.b ? n.q : 0, L = N[3]; let s = 0;
-    for (let i = 0; i < 3; i++) for (let m = -720; m < 720; m++) { const x = p(L, m), y = p(N[i], m); s += x * y + (1 - x) * (1 - y); }
-    return Math.round(200 * s / (3 * 1440) - 100);
+    const N = []; // v1.145: nights the watch missed are left out (at least one is needed), so one gap doesn't blank the next three days
+    for (let i = 3; i >= 0; i--) { const x = days[addD(d, -i)] || {}, a = clockM(x.on), b = clockM(x.off); if (a == null || b == null || b <= a) { if (i) continue; return null; } N.push({ a, b, q: 1 - Math.min(1, (x.aw || 0) / (b - a)) }); }
+    const p = (n, m) => m >= n.a && m < n.b ? n.q : 0, L = N.pop(), n = N.length; let s = 0; if (!n) return null;
+    for (let i = 0; i < n; i++) for (let m = -720; m < 720; m++) { const x = p(L, m), y = p(N[i], m); s += x * y + (1 - x) * (1 - y); }
+    return Math.round(200 * s / (n * 1440) - 100);
   }
   function recovery(days, d, sp) {
     const v = days[d]?.hrv; if (!v || sp == null) return null;
@@ -154,9 +154,13 @@ const GARMIN_M = (() => {
       Object.assign(x, f);
       const y = work[addD(d, -1)] || {};
       if (x.slp != null && !has('sn')) { // need: baseline + debt from last night's shortfall + strain of the day before
-        const debt = y.sn != null && y.slp != null ? P.debtK * Math.max(0, y.sn - y.slp) : null, sd = debt == null ? null : debt < P.debtMin ? 0 : Math.round(debt);
-        const sns = y.str != null ? Math.round(Math.max(0, P.sns[0] * y.str ** 2 + P.sns[1] * y.str + P.sns[2])) : null;
-        if (sd != null && sns != null) { f.snb = snb; f.sd = sd; f.sns = sns; f.sn = snb + sd + sns; }
+        /* v1.145: a night without the watch leaves no shortfall and maybe no strain to read. It used to blank this need, and
+           through it every later day's need, sleep score and Recovery. Now it counts as no debt, and a missing strain as the
+           average of the week before. */
+        const debt = y.sn != null && y.slp != null ? P.debtK * Math.max(0, y.sn - y.slp) : 0, sd = debt < P.debtMin ? 0 : Math.round(debt);
+        let ys = y.str; if (ys == null) { const wk = [1, 2, 3, 4, 5, 6, 7].map(i => work[addD(d, -i)]?.str).filter(v => v != null); ys = wk.length ? avg(wk) : 0; }
+        const sns = Math.round(Math.max(0, P.sns[0] * ys ** 2 + P.sns[1] * ys + P.sns[2]));
+        f.snb = snb; f.sd = sd; f.sns = sns; f.sn = snb + sd + sns;
       }
       Object.assign(x, f);
       if (x.slp != null && x.bed) set('se', Math.round(1000 * x.slp / x.bed) / 10);

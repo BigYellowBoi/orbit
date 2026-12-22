@@ -10,7 +10,9 @@ const sum = a => a.reduce((s, x) => s + x, 0);
 const mean = a => a.length ? sum(a) / a.length : null;
 const clone = o => JSON.parse(JSON.stringify(o));
 const num = v => { if (v === '' || v == null) return null; const n = parseFloat(String(v).replace(',', '.')); return Number.isFinite(n) ? n : null; };
-function fmt(x, d = 1) { if (x == null || !Number.isFinite(x)) return '–'; return x.toLocaleString('en-AU', { maximumFractionDigits: d, minimumFractionDigits: 0 }); }
+function fmt(x, d = 1) { if (x == null || !Number.isFinite(x)) return '–'; const s = x.toLocaleString('en-AU', { maximumFractionDigits: d, minimumFractionDigits: 0 }); return s === '-0' ? '0' : s; }
+function fmtSg(x, d = 0) { const a = fmt(Math.abs(x), d); return (a === '0' ? '' : x > 0 ? '+' : '−') + a; } // a change with its sign; what rounds to 0 has none (v1.145)
+const plur = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`; // "1 set", "2 sets"
 function fmtS(x) { return x == null || !Number.isFinite(x) ? '–' : x.toFixed(1); } // strain: always one decimal (4.0, not 4), as WHOOP
 function todayStr() { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; }
 function toUTC(s) { const [y, m, d] = s.split('-').map(Number); return Date.UTC(y, m - 1, d); }

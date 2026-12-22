@@ -4,7 +4,7 @@
    headline average with change vs the prior period, chart, breakdown.
    ============================================================ */
 const PERIODS = { W: [7, 'week'], M: [30, 'month'], '6M': [182, '6 months'], '1Y': [365, 'year'] };
-const hm = m => m == null || !Number.isFinite(m) ? '–' : `${m < 0 ? '−' : ''}${Math.floor(Math.abs(m) / 60)}:${pad(Math.round(Math.abs(m) % 60))}`;
+const hm = m => m == null || !Number.isFinite(m) ? '–' : (a => `${m < 0 && a ? '−' : ''}${Math.floor(a / 60)}:${pad(a % 60)}`)(Math.round(Math.abs(m))); // whole minutes first, so 59.6 is 1:00, not 0:60 (v1.145)
 const clockOf = t => { const m = ((Math.round(t) % 1440) + 1440) % 1440, h = Math.floor(m / 60); return `${(h % 12) || 12}:${pad(m % 60)} ${h >= 12 ? 'pm' : 'am'}`; };
 const tMin = s => { const m = /^(\d{1,2}):(\d{2})/.exec(s || ''); if (!m) return null; let v = +m[1] * 60 + +m[2]; if (v >= 15 * 60) v -= 1440; return v; }; // minutes from midnight; evening negative
 const ZONES = ['Zone 0', 'Zone 1', 'Zone 2', 'Zone 3', 'Zone 4', 'Zone 5'];
@@ -70,6 +70,12 @@ function exCols(id) {
   if (g === 'Strain') return `--s1:${WC.strain};${z}`;
   return '';
 }
+/* v1.145: who measured the shown days of a WHOOP metric: WHOOP, Garmin after the switch, or both across it */
+function srcName(m, days) {
+  if (m.src !== 'WHOOP') return m.src;
+  const have = days.filter(d => m.v(d) != null), g = have.filter(d => STATE.d[d]?.src === 'g').length;
+  return !have.length ? (days[days.length - 1] >= GARMIN_M.P.from ? 'Garmin' : 'WHOOP') : !g ? 'WHOOP' : g === have.length ? 'Garmin' : 'WHOOP and Garmin';
+}
 function explorerHTML() {
   const m = METRICS.find(x => x.id === ui.metric) || METRICS[0], [n0, word] = PERIODS[ui.per] || PERIODS.M, t = today();
   const n = m.weekly && n0 > 7 ? Math.round(n0 / 7) * 7 : n0; // weekly totals use whole 7-day weeks ending on the period's last day
@@ -93,18 +99,18 @@ function explorerHTML() {
   const fmtH = v => v == null ? '–' : m.f(v);
   const first = days.map(d => m.v(d)).find(x => x != null), last = [...days].reverse().map(d => m.v(d)).find(x => x != null);
   let extra = '';
-  if (m.diff && first != null && last != null) extra = `<div class="stat"><span>Difference</span><b>${last - first >= 0 ? '+' : '−'}${m.f(Math.abs(last - first))}<small>${esc(m.unit)}</small></b></div>`;
+  if (m.diff && first != null && last != null) extra = `<div class="stat"><span>Difference</span><b>${/[1-9]/.test(m.f(Math.abs(last - first))) ? last > first ? '+' : '−' : ''}${m.f(Math.abs(last - first))}<small>${esc(m.unit)}</small></b></div>`;
   if (m.id === 'bed') { const on = use(days).map(d => tMin(dayVal(d, 'on'))).filter(x => x != null), off = use(days).map(d => tMin(dayVal(d, 'off'))).filter(x => x != null);
     if (on.length) extra = `<div class="stat"><span>Usual times</span><b class="sm">${clockOf(mean(on))}<small>to</small> ${clockOf(mean(off))}</b></div>`; }
-  if (m.id === 'wt') { const wr = weightRate(end); if (wr) extra += `<div class="stat"><span>Rate, last ${wr.weeks} wk</span><b>${wr.wk >= 0 ? '+' : '−'}${fmt(Math.abs(wr.wk), 2)}<small>kg/wk</small></b></div>`; }
+  if (m.id === 'wt') { const wr = weightRate(end); if (wr) extra += `<div class="stat"><span>Rate, last ${wr.weeks} wk</span><b>${fmtSg(wr.wk, 2)}<small>kg/wk</small></b></div>`; }
   const sentence = cur == null ? '' : prev == null ? `` : `<p class="small dim">Your ${m.weekly ? 'average weekly total' : 'average'} ${esc(m.short || m.label.toLowerCase())} ${ui.off ? 'in this period' : `this ${word}`} (${fmtH(cur)}${m.unit && !m.weekly ? (m.unit === '%' ? '' : ' ') + esc(m.unit) : ''}) was ${Math.abs(cur - prev) / Math.abs(prev) < .01 ? 'in line with' : cur > prev ? 'above' : 'below'} the ${word} before (${fmtH(prev)}${m.unit === '%' && !m.weekly ? '%' : ''}).</p>`;
 
   let h = `<section class="card explorer" style="${exCols(m.id)}">
     <label class="vh" for="metric">Metric</label>
     <select class="in metric" id="metric" data-in="metric">${[...new Set(METRICS.map(x => x.g))].map(g => `<optgroup label="${esc(g)}">${METRICS.filter(x => x.g === g).map(x => `<option value="${x.id}" ${x.id === m.id ? 'selected' : ''}>${esc(x.label)}</option>`).join('')}</optgroup>`).join('')}</select>
-    <div class="ex-top"><div class="stats ex-head"><div class="stat"><span>${m.weekly ? 'Avg. weekly total' : 'Average'}</span><b>${fmtH(cur)}<small>${esc(unitTxt)}</small></b></div>${extra}</div>
+    <div class="ex-top"><div class="stats ex-head"><div class="stat"><span>${m.weekly ? 'Avg. weekly total' : 'Average'}</span><b>${fmtH(cur)}${cur == null ? '' : `<small>${esc(unitTxt)}</small>`}</b></div>${extra}</div>
       <div class="ex-ctl"><div class="seg" role="group" aria-label="Period">${Object.keys(PERIODS).map(k => `<button class="${(ui.per || 'M') === k ? 'on' : ''}" aria-pressed="${!!((ui.per || 'M') === k)}" data-act="per" data-v="${k}">${k}</button>`).join('')}</div>
-      <div class="ex-nav"><button class="iconbtn sm" data-act="poff" data-n="1" aria-label="Previous period">‹</button><span class="mono xs rng">${esc(fmtD(start))} – ${esc(fmtD(end))}</span><button class="iconbtn sm" data-act="poff" data-n="-1" aria-label="Next period" ${end < t ? '' : 'disabled style="opacity:.3"'}>›</button></div></div></div>
+      <div class="ex-nav"><button class="iconbtn sm" data-act="poff" data-n="1" aria-label="Previous period">${HS_CHEV(1)}</button><span class="mono xs rng">${esc(fmtD(start))} – ${esc(fmtD(end))}</span><button class="iconbtn sm" data-act="poff" data-n="-1" aria-label="Next period" ${end < t ? '' : 'disabled'}>${HS_CHEV(0)}</button></div></div></div>
     ${delta ? `<div>${delta}</div>` : ''}${sentence}`;
   h += explorerChart(m, days, start, n);
   if (m.partial && end === t) h += `<p class="xs muted">Average leaves out today, which isn't finished yet.</p>`;
@@ -120,12 +126,12 @@ function explorerHTML() {
     if (nd) { const wk = use(days).length / 7, zs = m.zones;
       h += `<div class="sec"><span class="eyebrow">Zone breakdown · avg weekly total</span><div class="bk-bar">${zs.map(i => `<i style="flex:${tz[i] || 0.0001};background:${ZCOL[i]}"></i>`).join('')}</div>
         <ul class="bk">${zs.map(i => `<li><i style="background:${ZCOL[i]}"></i><b>${hm(tz[i] / wk)}</b><span>${ZONES[i]}</span></li>`).join('')}</ul>
-        <p class="xs muted">Zone time comes from activities WHOOP logged. Zone 0 is the time in each activity below zone 1.</p></div>`; }
+        <p class="xs muted">Zone time comes from activities your ${srcName(m, days)} logged. Zone 0 is the time in each activity below zone 1.</p></div>`; }
   }
   if (m.id === 'hp') h += `<p class="xs muted">Average level while headphones were playing, weighted by time. For comparison, the WHO treats 80 dB for 40 hours a week as the safe limit; every 3 dB louder halves that time.</p>`;
   if (m.id === 'wt' || m.id === 'exp') h += `<p class="xs muted">Days MacroFactor's export doesn't cover use Orbit's own estimate from Apple Health: trend is scale weight smoothed over time, and expenditure is the last 28 days' intake adjusted for the change in trend weight.</p>`;
   if (m.band) h += `<p class="xs muted">Shaded band: your normal range, from the previous 60 days' average ± half a standard deviation of log-transformed HRV (Plews et al., 2013). A 7-day average sitting below it for several days is the signal worth noticing.</p>`;
-  h += `<p class="xs muted">Source: ${esc(m.src)}.</p></section>`;
+  h += `<p class="xs muted">Source: ${esc(srcName(m, days))}.</p></section>`;
   return h;
 }
 function explorerChart(m, days, start, n) {
@@ -135,7 +141,7 @@ function explorerChart(m, days, start, n) {
   const has = days.filter(d => m.v(d) != null), lab = n <= 7;
   const tipBase = d => `<b>${esc(fmtDow(d))} ${esc(fmtDMY(d))}</b>`;
   const tip = x => { const d = addDays(start, x), v = m.v(d); if (v == null) return ''; return `${tipBase(d)}<br>${esc(m.label)}: ${m.f(v)}${m.unit && m.unit !== 'hr' ? ' ' + esc(m.unit) : ''}${STATE.w[d] && !STATE.w[d].rest ? `<br>${esc(sessName(STATE.w[d]))}` : ''}${dayVal(d, 'alc') ? '<br>Alcohol logged the night before' : ''}`; };
-  const empty = `No ${m.src} data for ${m.label.toLowerCase()} in this period.`;
+  const empty = `No ${srcName(m, days)} data for ${m.label.toLowerCase()} in this period.`;
   const base = { h: 200, ...ax, hoverXs: has.map(xi), tip, empty, label: m.label };
   // weekly aggregation for M and longer
   if (m.weekly && n > 7) {
@@ -201,7 +207,7 @@ function explorerChart(m, days, start, n) {
         chartHTML({ ...base, yPad: 100, yFmt: v => fmt(v, 0), hoverXs: [...new Set([...kD, ...eD])].map(xi),
           tip: x => { const d = addDays(start, x); return `${tipBase(d)}${dayVal(d, 'kcal') != null ? `<br>In ${fmt(dayVal(d, 'kcal'), 0)} kcal` : ''}${dayVal(d, 'exp') != null ? `<br>Expenditure ${fmt(dayVal(d, 'exp'), 0)} kcal` : ''}${dayVal(d, 'p') != null ? `<br>P ${fmt(dayVal(d, 'p'), 0)} · C ${fmt(dayVal(d, 'c'), 0)} · F ${fmt(dayVal(d, 'f'), 0)}` : ''}`; },
           series: [{ color: 'var(--s1)', pts: kD.map(d => ({ x: xi(d), y: m.v(d) })), line: n <= 7, dots: true, r: n <= 31 ? 3 : 2, faint: n > 7 }, ...(n > 7 ? [{ color: 'var(--s1)', pts: roll7, gap: 8 }] : []), { color: 'var(--s2)', pts: eD.map(d => ({ x: xi(d), y: dayVal(d, 'exp') })), gap: 7, end: true }] }) +
-        (bal != null ? `<p class="xs muted">Average balance ${bal >= 0 ? '+' : '−'}${fmt(Math.abs(bal), 0)} kcal a day across ${paired.length} logged days.</p>` : '');
+        (bal != null ? `<p class="xs muted">Average balance ${fmtSg(bal, 0)} kcal a day across ${paired.length} logged days.</p>` : '');
     }
   }
   return '';
@@ -214,10 +220,9 @@ function alcoholCard() {
   const last30 = Object.keys(STATE.d).filter(d => d > addDays(today(), -30) && STATE.d[d].alc).length;
   const rY = a(yes, 'rec'), rN = a(no, 'rec'), hY = a(yes, 'hrv'), hN = a(no, 'hrv'), sY = a(yes, 'rhr'), sN = a(no, 'rhr');
   const row = (label, v, nn, tone) => `<li><span class="lab">${label}</span><span class="trk"><span class="fill" style="width:${Math.max(2, v)}%;background:var(--${tone})"></span></span><span class="v">${fmt(v, 0)}% <span class="muted">${nn} nights</span></span></li>`;
-  return `<section class="card"><div class="card-h"><h2>Alcohol and recovery</h2><span class="eyebrow">Journal</span></div>
+  return `<section class="card"><div class="card-h">${iH2('Alcohol and recovery', 'alcrec', 'Average next-morning numbers after alcohol the day before, against nights without it, over every day on record.')}<span class="eyebrow">${last30} ${last30 === 1 ? 'night' : 'nights'} in 30 days</span></div>
     <ul class="hbars">${row('After alcohol', rY, yes.length, recTone(rY))}${row('No alcohol', rN, no.length, recTone(rN))}</ul>
-    <div class="stats">${stat(`${rY - rN >= 0 ? '+' : '−'}${fmt(Math.abs(rY - rN), 0)}`, 'pts', 'recovery')}${stat(`${hY - hN >= 0 ? '+' : '−'}${fmt(Math.abs(hY - hN), 0)}`, 'ms', 'HRV')}${stat(`${sY - sN >= 0 ? '+' : '−'}${fmt(Math.abs(sY - sN), 0)}`, 'bpm', 'resting HR')}</div>
-    <p class="xs muted">Average next-morning numbers when you logged alcohol the day before, against nights you didn't, across all imported days. ${last30} alcohol ${last30 === 1 ? 'night' : 'nights'} in the last 30 days.</p></section>`;
+    <div class="stats">${stat(`${fmtSg(rY - rN, 0)}`, 'pts', 'recovery')}${stat(`${fmtSg(hY - hN, 0)}`, 'ms', 'HRV')}${stat(`${fmtSg(sY - sN, 0)}`, 'bpm', 'resting HR')}</div></section>`;
 }
 /* v1.124 WHOOP vs Garmin (Body): how close Orbit's Garmin rebuild of WHOOP's scores is on the nights both were worn
    (GARMIN_M.replay: WHOOP hidden, filled from Garmin, compared), and the raw metric gaps before and after conversion. */
@@ -229,7 +234,7 @@ function garminCheck() {
 function garminCard() {
   const c = garminCheck(); if (!c || !c.cmp.some(m => m.n)) return '';
   const from = GARMIN_M.P.from, filled = Object.keys(STATE.d).filter(d => STATE.d[d].src === 'g').sort();
-  const fx = (v, d) => Math.abs(v).toFixed(d), sgn = (v, d) => (+v.toFixed(d) >= 0 ? '+' : '−') + fx(v, d);
+  const fx = (v, d) => Math.abs(v).toFixed(d), sgn = (v, d) => (+fx(v, d) ? v > 0 ? '+' : '−' : '') + fx(v, d);
   const U = { rec: ['Recovery', 0, ' pts'], str: ['Strain', 1, ''], sp: ['Sleep performance', 0, ' pts'], hrv: ['HRV', 1, ' ms'], rhr: ['Resting HR', 1, ' bpm'], slp: ['Hours of sleep', 0, ' min'], sn: ['Sleep needed', 0, ' min'] };
   let h = `<section class="card"><div class="card-h">${iH2('WHOOP vs Garmin', 'garmin', 'From ' + fmtDate(from) + ', the day WHOOP ends, Orbit rebuilds Recovery, Strain, sleep need, sleep performance and the WHOOP-scale numbers from your Garmin, using conversions fitted on the nights you wore both. WHOOP’s own numbers always win where it has them.', 'Rebuilt: WHOOP’s scores hidden on the nights you wore both, worked out from Garmin alone, and compared with what WHOOP said. Raw: how far apart the two devices read before and after conversion.', 'Sleep stages and steps don’t convert (wrist staging and wear differ day to day), so those are Garmin’s own.')}<span class="eyebrow">${filled.length ? `Garmin since ${esc(fmtDate(filled[0]))}` : `Switch on ${esc(fmtDate(from))}`}</span></div>`;
   if (c.rp) {

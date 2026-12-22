@@ -25,6 +25,13 @@ The Sleep, Recovery and Strain screens, Today's rings and tiles, Health monitor,
 - `+ Set` in a log is the accent-tinted capsule (`.link.acc`); More is `.link.quiet`.
 - Every control has a press state: scale .97 and darken, 120 ms.
 
+## Surfaces (v1.145)
+- Two layers: a card (`--card-bg`, hairline border) and what sits in it (`--tile-bg`, no border): tiles, fields, notes, secondary buttons, switches. The chosen half of a switch is `--tone-on`; a chosen chip or answer is the light fill.
+- Only the log's set boxes keep an outline, so the numbers to fill in stand out.
+- Quiet text on a tile uses `--ink-3t`; `--ink-3` is for cards and the page.
+- Card titles sit inside the card. Anything that opens another screen ends in a chevron.
+- Check 375 px as well as 428: nothing cut off, tables included unless they scroll by design.
+
 ## Status
 - Read-only status is a coloured dot and text, never a container (Body's Garmin and MacroFactor freshness).
 

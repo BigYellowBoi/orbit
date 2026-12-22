@@ -34,7 +34,15 @@ const GH = {
   },
   repoKey() { return this.cfg ? `${this.cfg.owner}/${this.cfg.repo}`.toLowerCase() : ''; },
   freshMeta() { return { repo: this.repoKey(), head: null, tree: null, known: {}, dirty: {}, first: true, at: null }; },
-  saveMeta() { try { localStorage.setItem(GH_META, JSON.stringify(this.meta)); } catch (e) { } },
+  /* Edits on their way up stay on disk as unsent until the push is confirmed (v1.145). Saving an edit made mid-push used to
+     drop them from the disk copy, so if iOS closed the app right then the next pull overwrote them. */
+  taking: null,
+  saveMeta() {
+    try {
+      let m = this.meta; if (this.taking && m) { m = { ...m, dirty: { ...m.dirty } }; this.restore(this.taking, m.dirty); }
+      localStorage.setItem(GH_META, JSON.stringify(m));
+    } catch (e) { }
+  },
   on() { return !!(this.cfg && this.cfg.token); },
 
   /* ---------- paths ---------- */
@@ -114,7 +122,7 @@ const GH = {
     if (!m.first) for (const p in m.known) if (!remote[p] && this.removeRemote(p)) ch = true; // deleted on another device
     if (m.first) this.markLocalOnly(remote);
     m.head = head; m.tree = commit.tree.sha; m.known = remote; m.first = false;
-    if (ch) { sweepEmpty(); sweepGarmin(); sweepCardio(); sweepSettings(); bump(); cacheLocal(); render(); pulseMark(); }
+    if (ch) { sweepEmpty(); sweepGarmin(); sweepCardio(); sweepSettings(); bump(); cacheLocal(); flushLocal(); render(); pulseMark(); } // on disk before the meta that says it's here (v1.145)
     return ch;
   },
   merge(p, o) {
@@ -160,7 +168,7 @@ const GH = {
   /* ---------- push ---------- */
   async push() {
     const m = this.meta, paths = Object.keys(m.dirty); if (!paths.length) return true;
-    const taking = m.dirty; m.dirty = {};
+    const taking = this.taking = m.dirty; m.dirty = {};
     try {
       const entries = [], newKnown = { ...m.known };
       for (const p of paths) {
@@ -169,24 +177,24 @@ const GH = {
         const sha = await this.gitSha(text); if (sha === m.known[p]) continue;
         entries.push({ path: p, mode: '100644', type: 'blob', content: text }); newKnown[p] = sha;
       }
-      if (!entries.length) { this.saveMeta(); return true; }
+      if (!entries.length) { this.taking = null; this.saveMeta(); return true; }
       if (!m.head) { // the Git Data API refuses empty repos, so seed the first commit through the contents API
         const first = entries.find(e => e.content) || { path: 'orbit/settings.json', content: JSON.stringify(STATE.settings) };
         const r = await this.req('PUT', this.repoUrl(`/contents/${first.path}`), { message: 'Orbit: start sync', content: b64(first.content), branch: this.branch() });
         m.head = r.commit.sha; m.tree = r.commit.tree.sha; m.known = { [first.path]: r.content.sha };
-        this.restore(taking); this.saveMeta(); return false; // the rest goes as one commit next round
+        this.taking = null; this.restore(taking); this.saveMeta(); return false; // the rest goes as one commit next round
       }
       const tree = await this.req('POST', this.repoUrl('/git/trees'), { base_tree: m.tree, tree: entries });
       const commit = await this.req('POST', this.repoUrl('/git/commits'), { message: `Orbit: ${entries.length} file${entries.length === 1 ? '' : 's'} from ${this.device()}`, tree: tree.sha, parents: [m.head] });
       await this.req('PATCH', this.repoUrl(`/git/refs/heads/${this.branch()}`), { sha: commit.sha, force: false });
-      m.head = commit.sha; m.tree = tree.sha; m.known = newKnown; this.saveMeta(); return true;
+      m.head = commit.sha; m.tree = tree.sha; m.known = newKnown; this.taking = null; this.saveMeta(); return true;
     } catch (e) {
-      this.restore(taking); this.saveMeta();
+      this.taking = null; this.restore(taking); this.saveMeta();
       if (e.status === 422 || e.status === 409) return false; // another device got there first
       throw e;
     }
   },
-  restore(taking) { const d = this.meta.dirty; for (const p in taking) { const cur = d[p], t = taking[p]; d[p] = cur === undefined ? t : (cur === '*' || t === '*') ? '*' : (cur === true || t === true) ? true : [...new Set([...t, ...cur])]; } },
+  restore(taking, d = this.meta.dirty) { for (const p in taking) { const cur = d[p], t = taking[p]; d[p] = cur === undefined ? t : (cur === '*' || t === '*') ? '*' : (cur === true || t === true) ? true : [...new Set([...t, ...cur])]; } },
   device() { return /iPhone|iPad|Android/i.test(navigator.userAgent) ? 'phone' : 'browser'; },
 
   /* ---------- loop ---------- */

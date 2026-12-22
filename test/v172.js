@@ -8,7 +8,7 @@ const ok = (c, msg) => { if (c) passes++; else { fails++; console.log('FAIL', ms
   p.on('pageerror', e => errs.push(e.message)); await p.route(/^https?:/, r => r.abort());
   await p.goto('file://' + path.resolve(__dirname, '../index.html')); await p.waitForFunction(() => typeof render === 'function');
   const cal = await p.evaluate(() => { for (let i = 1; i <= 10; i++) STATE.d[addDays(today(), -i)] = { rec: 60, stp: 9000 }; bump(); go('body'); return document.querySelector('#view').textContent; });
-  ok(/Healthspan/.test(cal) && /Needs 21 WHOOP recoveries/.test(cal), 'calibrating with too few recoveries');
+  ok(/Healthspan/.test(cal) && /Needs 21 recoveries/.test(cal), 'calibrating with too few recoveries');
   const r = await p.evaluate(() => {
     for (let i = 1; i <= 200; i++) STATE.d[addDays(today(), -i)] = { rec: 60, stp: 9000 + (i < 30 ? 1500 : 0), rhr: 45, sc: 70, slp: 450, acts: [{ n: 'Weightlifting', min: 60, z: [50, 20, 5, 5, 0] }] };
     bump(); render(true); document.querySelector('.hscard').click(); const t = document.querySelector('#view').textContent; return { t, cur: healthspan().cur, tab: ui.tab };

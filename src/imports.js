@@ -103,7 +103,7 @@ async function readWhoopFiles(files) {
   for (const d in acc.days) out[d] = { ...acc.days[d] };
   for (const d in acc.acts) out[d] = { ...(out[d] || {}), acts: acc.acts[d] };
   for (const d in out) if (out[d].slp != null) out[d].slp = Math.round(out[d].slp);
-  return { src: 'whoop', days: out, summary: `${acc.cycles} days of recovery and sleep, ${acc.workouts} activities${acc.alc ? `, ${acc.alc} alcohol journal answers` : ''}`, files: acc.files };
+  return { src: 'whoop', days: out, summary: `${plur(acc.cycles, 'day')} of recovery and sleep, ${acc.workouts} ${acc.workouts === 1 ? 'activity' : 'activities'}${acc.alc ? `, ${plur(acc.alc, 'alcohol journal answer')}` : ''}`, files: acc.files };
 }
 
 /* ---------- MacroFactor ---------- */
@@ -152,7 +152,7 @@ async function readMfFiles(files) {
   }
   if (!rows) throw new Error('No MacroFactor data found. Use Data Export → Quick Export in MacroFactor and choose the .xlsx it creates.');
   const names = { kcal: 'calories', p: 'protein', c: 'carbs', f: 'fat', wt: 'scale weight', tw: 'trend weight', exp: 'expenditure', kT: 'calorie target', pT: 'protein target' };
-  return { src: 'mf', days: acc.days, summary: `${Object.keys(acc.days).length} days · ${[...acc.found].map(k => names[k] || k).join(', ')}`, files: files.map(f => f.name) };
+  return { src: 'mf', days: acc.days, summary: `${plur(Object.keys(acc.days).length, 'day')} · ${[...acc.found].map(k => names[k] || k).join(', ')}`, files: files.map(f => f.name) };
 }
 /* ---------- Apple Health (a prepared .json; the raw export is too big to open in a browser) ---------- */
 const AH_KEYS = { stpi: 'iPhone steps', hp: 'headphone volume', hpm: 'headphone time', kcal: 'calories', p: 'protein', c: 'carbs', f: 'fat', wt: 'scale weight' };
@@ -162,7 +162,7 @@ async function readAhFiles(files) {
   const days = {}, found = new Set();
   for (const d in o.days) { if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) continue; const x = {}; for (const k in AH_KEYS) { const v = o.days[d][k]; if (typeof v === 'number' && Number.isFinite(v)) { x[k] = v; found.add(k); } } if (Object.keys(x).length) days[d] = x; }
   if (!Object.keys(days).length) throw new Error('No days found in that file.');
-  return { src: 'ah', days, summary: `${Object.keys(days).length} days · ${[...found].map(k => AH_KEYS[k]).join(', ')}`, files: [files[0].name] };
+  return { src: 'ah', days, summary: `${plur(Object.keys(days).length, 'day')} · ${[...found].map(k => AH_KEYS[k]).join(', ')}`, files: [files[0].name] };
 }
 function previewRange(days) { const ds = Object.keys(days).sort(); return ds.length ? `${fmtDate(ds[0], { year: 'numeric' })} to ${fmtDate(ds[ds.length - 1], { year: 'numeric' })}` : ''; }
 function applyImport(p) {

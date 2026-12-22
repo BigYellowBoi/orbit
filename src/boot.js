@@ -234,9 +234,15 @@ function keepAnchor(change) {
   change();
   if (a && a.isConnected && $('#view').contains(a)) { const d = a.getBoundingClientRect().top - at; if (Math.abs(d) > 0.5) scroller().scrollBy(0, d); }
 }
+let dayShown = null; // the date Today was last drawn for
+function dayTurn() { // v1.145: a session still open at midnight carries on as that day's log instead of vanishing from Today
+  const d = dayShown, t = today(); dayShown = t; if (!d || d >= t || ui.tab !== 'today' || ui.dayOff) return;
+  const w = STATE.w[d]; if (d !== addDays(t, -1) || new Date().getHours() >= 4 || !w || w.rest || w.fin || emptyW(w)) return;
+  ui.tab = 'log'; ui.logDate = d; ui.logEdit = d;
+}
 function render(force) {
   if (!force && (editingInView() || drag)) { pendingRender = true; return; } // a background update waits for the drag to end
-  pendingRender = false;
+  pendingRender = false; dayTurn();
   const v = $('#view'), y = scrollY0(), snap = !force && ui.tab === render.tab ? liveSnap() : null; CHART_REG.clear(); render.tab = ui.tab; pickFor = null;
   if (snap) keepAnchor(() => { morphHTML(v, (VIEWS[ui.tab] || vToday)()); drawCharts(v); }); // a background re-render of the same screen: patch in place
   else {
@@ -399,7 +405,9 @@ function go(tab) {
   if (ui.tab === 'log' && ui.logDate && tab !== 'log') dropEmpty(ui.logDate); // an empty past-day log isn't kept
   ui.exNote = null; ui.noteEdit = null; ui.exHist = null; ui.exMore = null;
   if (tab !== ui.tab) { ui.exQ = ''; ui.reo = null; }
-  if (tab === 'today') ui.dayOff = 0; // the Today tab always brings you back to today // leaving a tab drops its search and an unfinished reorder ui.restPick = null; // exercise search lasts while you stay on Plan
+  if (tab === 'today') ui.dayOff = 0; // the Today tab always brings you back to today
+  ui.restPick = null; // a day picked in Coming up doesn't outlive the screen (this sat inside a comment until v1.145)
+  // leaving a tab drops its search and an unfinished reorder; exercise search lasts while you stay on Plan
   if (tab === 'body' && ui.tab !== 'body') { ui.metric = 'rec'; ui.per = 'M'; ui.off = 0; }
   if (tab === 'data' && ui.tab === 'data') tab = ui.prevTab || 'today'; else if (tab === 'data') ui.prevTab = ui.tab;
   let backPast = null; const pp = ui.pastPlace;
@@ -423,7 +431,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 /* ============================================================
    ACTIONS
    ============================================================ */
-const logW = () => STATE.w[ui.logDate || today()];
+const logW = () => STATE.w[ui.logDate || (ui.tab === 'today' && dayShown) || today()]; // the day on screen, so a set typed after midnight still lands in the session it belongs to (v1.145)
 function blankEx(id) { // a "New exercise" made by the old + Exercise (before v1.137) and never saved; one named in the popup is kept
   const x = S().ex[id]; if (!x || !x.fresh || !/^x/.test(id) || x.name !== 'New exercise' || x.g !== 'other' || (x.base && x.base.r) || x.note) return false;
   return !Object.values(S().prog.sessions).some(sd => sd.items.some(it => it.ex === id)) && !Object.values(STATE.w).some(w => (w.ex || []).some(e => e.id === id));
@@ -554,7 +562,7 @@ const ACT = {
   liftgo: el => { ui.lift = el.dataset.id; go('strength'); // v1.64: wherever the chart card sits in his card order, bring it into view
     const c = $('#liftchart'); if (c) { const top = ($('.top')?.getBoundingClientRect().bottom || 0) + 8; scrollToY(Math.max(0, scrollY0() + c.getBoundingClientRect().top - top)); } },
   extras: () => { ui.extrasOpen = !ui.extrasOpen; render(true); },
-  delset: el => { const w = logW(), i = +el.dataset.e, j = +el.dataset.s, e = w?.ex[i]; if (!e?.sets[j]) return; e.sets.splice(j, 1); swOpen = null; saveW(w.date); render(true); },
+  delset: el => { const w = logW(), i = +el.dataset.e, j = +el.dataset.s, e = w?.ex[i]; if (!e?.sets[j]) return; if (e.sets.length > 1) e.sets.splice(j, 1); else e.sets = prefill(e.id, 1, w.date); /* the only set goes back to blank; Remove exercise takes the card */ swOpen = null; saveW(w.date); render(true); },
   addset: el => { const w = logW(), e = w.ex[+el.dataset.e]; const l = e.sets[e.sets.length - 1]; e.sets.push({ w: null, r: null, pw: l ? (l.w ?? l.pw) : null, pr: l ? (l.r ?? l.pr) : null, done: false }); saveW(w.date); render(true); setTimeout(() => $(`#r${el.dataset.e}_${e.sets.length - 1}`)?.focus(), 30); },
   settype: el => { const w = logW(), e = w?.ex[+el.dataset.e], st = e?.sets[+el.dataset.s]; if (!st) return; // Normal → Warm-up → Drop → Normal
     st.t = !st.t ? 'w' : st.t === 'w' ? 'd' : undefined; if (!st.t) delete st.t; saveW(w.date); render(true); },
@@ -569,11 +577,11 @@ const ACT = {
     const i = +el.dataset.e, j = +el.dataset.s, k = el.dataset.k, inp = $(`#${k}${i}_${j}`), w = logW(), e = w?.ex[i]; if (!inp || !e) return;
     const cur = num(inp.value) ?? num(inp.placeholder) ?? 0, d = +el.dataset.d, st = k === 'w' ? exStep(e.id) : 1;
     const v = Math.max(0, +(cur + (inp.value === '' ? 0 : d * st)).toFixed(3)); inp.value = k === 'w' ? fmt(v, 3).replace(/,/g, '') : String(Math.round(v));
-    if (k === 'w' && $(`#r${i}_${j}`)?.value === '') { saveW(w.date); const s = e.sets[j]; s.w = v; return; } // weight alone doesn't tick the set
+    if (k === 'w' && $(`#r${i}_${j}`)?.value === '') { e.sets[j].w = v; saveW(w.date); return; } // weight alone doesn't tick the set
     setInput(inp, true, 1500); }, // a stepper tap folds the card only after a pause, so a second tap can still land
-  remwarm: el => { const w = logW(), e = w?.ex[+el.dataset.e], j = +el.dataset.s; if (e?.sets[j]?.t !== 'w') return; e.sets.splice(j, 1); saveW(w.date); render(true); }, // a warm-up added by mistake (v1.40)
+  remwarm: el => { const w = logW(), e = w?.ex[+el.dataset.e], j = +el.dataset.s; if (e?.sets[j]?.t !== 'w') return; if (e.sets.length > 1) e.sets.splice(j, 1); else e.sets = prefill(e.id, 1, w.date); saveW(w.date); render(true); }, // a warm-up added by mistake (v1.40)
   remset: el => { const w = logW(), e = w.ex[+el.dataset.e]; if (e.sets.length > 1) e.sets.pop(); ui.exMore = null; saveW(w.date); render(true); }, // More closes after it (v1.44)
-  remex: el => { const w = logW(), i = +el.dataset.e, e = w.ex[i]; if (doneSets(e).length && ui.confirm !== 'remex' + i) { ui.confirm = 'remex' + i; toast('Tap Remove again to drop logged sets'); return; } w.ex.splice(i, 1); ui.confirm = null; ui.exMore = null; saveW(w.date); render(true); },
+  remex: el => { const w = logW(), i = +el.dataset.e, e = w.ex[i]; if (doneSets(e).length && ui.confirm !== 'remex' + i) { ui.confirm = 'remex' + i; toast('Tap Remove again to drop logged sets'); return; } w.ex.splice(i, 1); ui.confirm = null; ui.exMore = null; ui.exNote = goneIdx(ui.exNote, i); ui.exHist = goneIdx(ui.exHist, i); saveW(w.date); render(true); },
   cardiotype: el => { const w = logW(), name = el.dataset.v, wm = Math.round(sum(whoopCardio(w.date, name).map(a => a.min || 0)));
     delete w.cardioOff; w.cardio = { ...(w.cardio || { min: S().cardio.min, lvl: null, done: false }), name, manual: true }; if (wm) { w.cardio.min = wm; w.cardio.done = true; w.cardio.src = 'whoop'; }
     saveW(w.date); render(true); },
@@ -653,12 +661,12 @@ const ACT = {
     if (ui.confirm !== 'delex' + id) { ui.confirm = 'delex' + id; el.textContent = 'Tap again to delete'; clearTimeout(ui.delexT); ui.delexT = setTimeout(() => { if (ui.confirm === 'delex' + id) { ui.confirm = null; if (el.isConnected) el.textContent = 'Delete exercise'; } }, 3000); return; }
     delete S().ex[id]; ui.confirm = null; ui.editEx = null; saveSettings(); render(true); },
   doimport: el => { const src = el.dataset.v, p = ui.imp[src]; if (!p) return; const months = applyImport(p); saveMonths('dy', months);
-    if (src === 'whoop') for (const w of Object.values(STATE.w)) if (p.days[w.date] && autoCardio(w)) saveW(w.date); saveSettings(); delete ui.imp[src]; toast(`Imported ${Object.keys(p.days).length} days from ${{ whoop: 'WHOOP', mf: 'MacroFactor', ah: 'Apple Health' }[src]}`); render(true); },
+    if (src === 'whoop') for (const w of Object.values(STATE.w)) if (p.days[w.date] && autoCardio(w)) saveW(w.date); saveSettings(); delete ui.imp[src]; toast(`Imported ${plur(Object.keys(p.days).length, 'day')} from ${{ whoop: 'WHOOP', mf: 'MacroFactor', ah: 'Apple Health' }[src]}`); render(true); },
   cancelimp: el => { delete ui.imp[el.dataset.v]; render(true); },
   export: el => el.dataset.v === 'csv' ? offerFile(`orbit-sets-${today()}.csv`, exportCsv()) : offerFile(`orbit-backup-${today()}.json`, exportJson()),
   copyexport: async () => { const ta = $('#exporttext'); try { await navigator.clipboard.writeText(ta.value); toast('Copied'); } catch (e) { ta.select(); toast('Selected. Copy it with your keyboard or the share menu.'); } },
   reset: async () => { await resetAll(); ui.confirm = null; toast('Everything deleted'); go('today'); },
-  restoredo: () => { const r = ui.restore; if (!r) return; ui.restore = null; try { const n = restoreBackup(r.o); toast(`Restored ${n} sessions`); go('today'); } catch (e) { toast(esc(e.message), 'bad'); render(true); } },
+  restoredo: () => { const r = ui.restore; if (!r) return; ui.restore = null; try { const n = restoreBackup(r.o); toast(`Restored ${plur(n, 'session')}`); go('today'); } catch (e) { toast(esc(e.message), 'bad'); render(true); } },
   restorecancel: () => { ui.restore = null; render(true); },
 };
 Object.assign(ACT, WACT); // v1.81: Today redesign actions (whoop.js)
@@ -706,12 +714,12 @@ const INP = {
   w: el => setInput(el, true),
   r: el => setInput(el, true),
   swapex: el => { const id = el.value, w = logW(), e = w?.ex[+el.dataset.e]; if (!id || !e) return; const from = exDef(e.id).name;
-    w.ex[+el.dataset.e] = { id, sets: prefill(id, e.sets.length, w.date) }; ui.exMore = null; ui.exHist = null; saveW(w.date); toast(`Swapped ${esc(from)} for ${esc(exDef(id).name)}`); render(true); },
+    w.ex[+el.dataset.e] = { id, sets: prefill(id, e.sets.filter(s => s.t !== 'w').length || defSets(id), w.date) }; ui.exMore = null; ui.exHist = null; saveW(w.date); toast(`Swapped ${esc(from)} for ${esc(exDef(id).name)}`); render(true); },
   addex: el => { const id = el.value; if (!id) return; const w = logW(); w.ex.push({ id, sets: prefill(id, defSets(id), w.date) }); saveW(w.date); render(true); reveal('#ex' + (w.ex.length - 1)); },
   note: el => { const w = logW(); w.note = el.value; saveW(w.date); },
   exnote: el => { const w = logW(), e = w.ex[+el.dataset.e]; const v = el.value.trim(); if (v) e.note = el.value; else delete e.note; ui.exNote = null; saveW(w.date); },
   durmin: el => { const w = logW(), n = parseInt(el.value, 10); if (n > 0) w.durMin = n; else delete w.durMin; saveW(w.date); render(); },
-  cmin: el => { const w = logW(); w.cardio = w.cardio || { name: S().cardio.name, done: false }; w.cardio.min = num(el.value); w.cardio.manual = true; saveW(w.date); },
+  cmin: el => { const w = logW(); w.cardio = w.cardio || { name: S().cardio.name, done: false }; const mn = num(el.value); w.cardio.min = mn > 0 ? mn : null; w.cardio.manual = true; saveW(w.date); },
   clvl: el => { const w = logW(); w.cardio = w.cardio || { name: S().cardio.name, min: S().cardio.min, done: false }; w.cardio.lvl = el.value.trim() || null; saveW(w.date); },
   lift: el => { ui.lift = el.value; render(true); },
   proglift: el => { ui.progLift = el.value; render(true); },
@@ -918,7 +926,8 @@ function setInput(el, final, foldDelay) {
   const w = logW(); if (!w) return; const i = +el.dataset.e, j = +el.dataset.s, e = w.ex[i], s = e?.sets[j]; if (!s) return;
   const def = exDef(e.id), wasDone = s.done;
   const aim = rowAim(e, j, w.date, aimIn(w, i));
-  setFromInputs(s, num($(`#w${i}_${j}`)?.value), parseInt($(`#r${i}_${j}`)?.value, 10), def.u, aim?.w);
+  const pos = v => v >= 0 ? v : null, wv = num($(`#w${i}_${j}`)?.value); // v1.145: a minus typed by mistake isn't a weight or a rep count
+  setFromInputs(s, wv == null ? null : pos(wv), pos(parseInt($(`#r${i}_${j}`)?.value, 10)), def.u, aim?.w);
   stampAim(s, aim); autoPain({ date: w.date, ex: [e] }); // v1.112: keep the Aim shown; a pain check that's off saves 0
   if (!wasDone && s.done) RT.fromSet(w, e, j);
   const row = $(`#row${i}_${j}`); if (row) row.classList.toggle('done', s.done);

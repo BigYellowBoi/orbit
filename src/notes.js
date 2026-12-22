@@ -28,8 +28,8 @@ function lastExerciseNote(exId, before) {
 }
 const noteId = k => k.replace(/[^a-z0-9]/gi, '_');
 function vNotes() {
-  const all = noteEntries(), f = ui.noteG || 'all';
-  const has = Object.keys(NOTE_GROUPS).filter(g => all.some(n => n.groups.includes(g)));
+  const all = noteEntries(), has = Object.keys(NOTE_GROUPS).filter(g => all.some(n => n.groups.includes(g)));
+  const f = has.includes(ui.noteG) ? ui.noteG : 'all'; // v1.145: a muscle whose last note went falls back to All, not an empty list
   let h = !ui.noteNew ? `<button class="link" data-act="notenew" style="align-self:flex-start">+ Add a note</button>` : `<section class="card"><div class="card-h"><h2>Add a note</h2><button class="link dim" data-act="notenew">Cancel</button></div>
     <div class="fields" style="grid-template-columns:minmax(0,1fr)"><label class="fl">Muscle group<select class="in" id="ng">${Object.entries(NOTE_GROUPS).filter(([g]) => g !== 'other').map(([g, l]) => `<option value="${g}" ${g === (f === 'all' ? 'general' : f) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
     <label class="fl">Note<textarea class="in" id="nt" placeholder="Technique cues, machine settings, anything to remember"></textarea></label></div>
@@ -42,11 +42,11 @@ function vNotes() {
     h += `<section class="sec"><div class="sec-h"><span class="eyebrow">${esc(NOTE_GROUPS[g])}</span><span class="xs muted">${list.length} note${list.length === 1 ? '' : 's'}</span></div><section class="card"><ul class="notes">`;
     for (const n of list) {
       const id = noteId(n.k + '_' + g), editing = ui.noteEdit === n.k + '#' + g;
-      h += `<li><div class="note-m">${esc(fmtDMY(n.date))} · ${esc(n.src)}${n.edited ? ' · edited here' : ''}</div>
-        ${editing ? `<textarea class="in" id="ne_${id}">${esc(n.text)}</textarea>${n.general ? '' : '<p class="xs muted">Edits here only change this list. The session keeps its original note.</p>'}
+      h += `<li><div class="note-h">${(m => n.general ? `<span class="note-m">${m}</span>` : `<button class="note-m" data-act="openlog" data-d="${n.date}" aria-label="Open ${esc(n.src)}, ${esc(fmtD(n.date))}">${m}${CHEV6}</button>`)(`${esc(fmtD(n.date))} · ${esc(n.src)}${n.edited ? ' · edited here' : ''}`)}${editing ? '' : `<button class="link dim" data-act="noteedit" data-k="${esc(n.k + '#' + g)}">Edit</button>`}</div>
+        ${editing ? `<textarea class="in" id="ne_${id}" aria-label="Note">${esc(n.text)}</textarea>${n.general ? '' : '<p class="xs muted">Edits here only change this list. The session keeps its original note.</p>'}
           <div class="btnrow"><button class="btn sm" data-act="notesave" data-k="${esc(n.k)}" data-g="${g}" data-id="${id}">Save</button><button class="link dim" data-act="noteedit" data-k="">Cancel</button>
           <button class="link danger" data-act="notedel" data-k="${esc(n.k)}" style="margin-left:auto">${n.general ? 'Delete note' : 'Remove from list'}</button></div>`
-        : `<p class="note-t">${esc(n.text)}</p><div class="btnrow"><button class="link" data-act="noteedit" data-k="${esc(n.k + '#' + g)}">Edit</button>${n.general ? '' : `<button class="link dim" data-act="openlog" data-d="${n.date}">Open session</button>`}</div>`}</li>`;
+        : `<p class="note-t">${esc(n.text)}</p>`}</li>`;
     }
     h += `</ul></section></section>`;
   }

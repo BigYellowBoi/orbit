@@ -21,7 +21,9 @@ const devName = d => STATE.d[d]?.src === 'g' ? 'Garmin' : 'WHOOP';
 const wSrc = d => `<span class="wsrc">${devName(d)} · ${d === today() ? 'today' : esc(fmtDow(d) + ' ' + fmtDate(d))}</span>`;
 const wHM = m => m == null ? '–' : hm(m); // 7:24
 function wSpan(on, off) { // "11:21 pm – 8:01 am", or "12:27 – 8:15 am" when both share am/pm
-  const a = clockMin(on), b = clockMin(off); if (a == null || b == null) return '';
+  const a = clockMin(on), b = clockMin(off); return a == null || b == null ? '' : spanTxt(a, b);
+}
+function spanTxt(a, b) { // minutes from midnight; activities pass their own (v1.145: clockMin's 3 pm wrap blanked one that crossed 3 pm)
   const A = clockOf(a), B = clockOf(b); return A.slice(-2) === B.slice(-2) ? `${A.slice(0, -3)} – ${B}` : `${A} – ${B}`;
 }
 const recCol = r => r == null ? WC.track : r >= 67 ? WC.green : r >= 34 ? WC.yellow : WC.red; // sampled off his WHOOP Recovery trend (v1.100)
@@ -91,20 +93,21 @@ function whoopCard(day) {
   const tile = (label, v) => `<div data-live="${esc(label)}"><span class="wlab">${esc(label)}</span>${v}</div>`;
   const stT = stepsOf(t);
   return `<section class="card rcard"><button class="card-h go" data-act="nav" data-s="recovery" data-d="${t}" aria-label="Open Recovery"><h2>Recovery${tChev}</h2>${x.rec != null ? pill(tone, recWord(x.rec)) : ''}</button>
-    <div class="rc3">${col('HRV', val(x.hrv != null ? fmt(x.hrv, 0) : null, 'ms'), hb ? sub(`7-day ${HRV_STATE[hb.state][1].toLowerCase()}`, hbTone) : sub(''))}${col('Resting HR', val(x.rhr != null ? fmt(x.rhr, 0) : null, 'bpm'), vs(x.rhr, base('rhr'), 0, true))}${col('Sleep', val(x.slp != null ? fmt(x.slp / 60, 1) : null, 'h'), sub(x.sp != null ? `${fmt(x.sp, 0)}% of need` : ''))}</div>
-    <div class="rt3">${tile(isT ? 'Strain today' : 'Strain', x.str != null ? `<b class="wnum strain">${fmtS(x.str)}</b>` : val(null))}${tile('Sleep debt', val(x.sd != null ? fmt(x.sd, 0) : null, 'min'))}${tile(isT ? 'Steps today' : 'Steps', val(stT != null ? fmt(stT, 0) : null))}</div>${note}
+    <div class="rc3">${col('HRV', val(x.hrv != null ? fmt(x.hrv, 0) : null, 'ms'), hb ? sub(`7-day ${HRV_STATE[hb.state][1].toLowerCase()}`, hbTone) : sub(''))}${col('Resting HR', val(x.rhr != null ? fmt(x.rhr, 0) : null, 'bpm'), vs(x.rhr, base('rhr'), 0, true))}${col('Sleep', val(x.slp != null ? wHM(x.slp) : null), sub(x.sp != null ? `${fmt(x.sp, 0)}% of need` : ''))}</div>
+    <div class="rt3">${tile('Strain', x.str != null ? `<b class="wnum strain">${fmtS(x.str)}</b>` : val(null))}${tile('Sleep debt', val(x.sd != null ? wHM(x.sd) : null))}${tile('Steps', val(stT != null ? fmt(stT, 0) : null))}</div>${note}
     ${wSrc(t)}</section>`;
 }
 
 /* ---------- Activity tiles (Done hero, Strain detail) ---------- */
 const sportIco = n => /weight|strength|lift|function|power|crossfit/i.test(n) ? 'lift' : /stair|climb/i.test(n) ? 'stairs' : /walk|hik/i.test(n) ? 'walk' : /run|tread/i.test(n) ? 'shoe' : 'pulse';
 const actMin = a => { const m = /^(\d{1,2}):(\d{2})/.exec(a.t || ''); return m ? +m[1] * 60 + +m[2] : 0; }; // start in minutes from midnight; clockMin wraps 3 pm onwards to the evening before (bedtimes), which put a 3:48 pm activity before a 2:49 pm one
-const actEnd = a => { const s = clockMin(a.t); return s == null ? null : s + (a.min || 0); };
+const actStart = a => /^\d{1,2}:\d{2}/.test(a.t || '') ? actMin(a) : null; // null with no start time
+const actEnd = a => { const s = actStart(a); return s == null ? null : s + (a.min || 0); };
 function actTile(d, i) {
-  const a = STATE.d[d].acts[i], s = clockMin(a.t), e = actEnd(a);
+  const a = STATE.d[d].acts[i], s = actStart(a), e = actEnd(a);
   return `<button class="act" data-act="nav" data-s="activity" data-d="${d}" data-i="${i}" aria-label="${esc(a.n)}, strain ${a.str != null ? fmtS(a.str) : 'unknown'}"><span class="act-chip">${wIco(sportIco(a.n), '', 2)}<b>${a.str != null ? fmtS(a.str) : '–'}</b></span><span class="wlab">${esc(a.n)}</span><span class="act-t">${s != null ? `${esc(clockOf(s))}<br>${esc(clockOf(e))}` : ''}</span></button>`;
 }
-function handTile(name, min, ico) { return `<div class="act" role="group" aria-label="${esc(name)}, ${min} minutes, no strain"><span class="act-chip grey">${wIco(ico, '', 1.7)}<b>${fmt(min, 0)}<small>m</small></b></span><span class="wlab">${esc(name)}</span><span class="act-ns">No strain</span></div>`; }
+function handTile(name, min, ico) { return `<div class="act" role="group" aria-label="${esc(name)}, ${plur(min, 'minute')}, no strain"><span class="act-chip grey">${wIco(ico, '', 1.7)}<b>${fmt(min, 0)}<small>m</small></b></span><span class="wlab">${esc(name)}</span><span class="act-ns">No strain</span></div>`; }
 function doneActs(w) { // the WHOOP activities sessStats uses (lifting, and the cardio it logged), each its own tile; hand-typed cardio gets a grey one
   const acts = STATE.d[w.date]?.acts || [], idx = new Set();
   whoopActs(w.date, LIFT_RE).forEach(a => idx.add(acts.indexOf(a)));
@@ -129,6 +132,7 @@ function hdrTitle() { // the centred header title: ring screens name the day, as
   const dayName = d => { const n = Math.round((Date.parse(d) - Date.parse(today())) / 864e5); return n === 0 ? 'Today' : n === -1 ? 'Yesterday' : n === 1 ? 'Tomorrow' : fmtDow(d) + ' ' + fmtDate(d); };
   if (RING_SCREENS.includes(ui.tab)) return dayName(wDay());
   if (ui.tab === 'health') return 'Health monitor';
+  if (ui.tab === 'alcohol') return 'Morning after'; if (ui.tab === 'trend') return 'Trends'; // v1.145: these had a page title, or none
   if (ui.tab === 'activity') return STATE.d[ui.np?.d]?.acts?.[ui.np?.i]?.n || 'Activity';
   if (ui.tab === 'log') return fmtDow(ui.logDate || today()) + ' ' + fmtDate(ui.logDate || today());
   if (ui.tab === 'injuries') return ui.injForm ? (ui.injForm.id ? 'Edit injury' : 'New injury') : 'Injuries';
@@ -142,7 +146,6 @@ function renderHback() { // while the back stack has a screen (or a sub-screen i
   const day = on ? hdrTitle() : (TAB_TITLE[ui.tab] || ''); // v1.133: tab titles live in the header
   c.hidden = !day; if (c.textContent !== day) c.textContent = day;
 }
-const wTitle = (eye, title) => `<div class="wtitle"><span class="wlab">${esc(eye)}</span><h1>${esc(title)}</h1></div>`;
 /* v1.89 big ring, sized off WHOOP's (241pt on a 393pt screen, 15pt stroke): Orbit wordmark, number, label; the card under it points up at it. */
 const wBigRing = (f, col, inner, lab, aria, extra = '') => { const S = 240, sw = 15, r = (S - sw) / 2, k = S / 2;
   return `<div class="wbig"><span class="wbr"><svg viewBox="0 0 ${S} ${S}" role="img" aria-label="${esc(aria)}"><circle cx="${k}" cy="${k}" r="${r}" fill="none" stroke="${WC.track}" stroke-width="${sw}"/>${wBand(k, r, sw, f, col)}</svg><b><i class="wbr-m">Orbit</i><span class="wbr-v">${inner}</span><span class="wlab">${esc(lab)}</span>${extra}</b></span></div>`; };
@@ -166,8 +169,8 @@ const INFO_TXT = {
     n: ['Naps outside your usual sleep window lower it, even though they cut sleep debt.', 'Dashed lines: Orbit’s estimate of your optimal bed and wake times.'] },
   eff: { t: 'What is Sleep Efficiency?', p: 'Time asleep as a share of time in bed.',
     l: [['High (85%+):', 'optimal, so you need less time in bed for the same sleep.'], ['Under 85%:', 'a darker, quieter room can help.']],
-    n: ['Wake events are the disturbances WHOOP counted.'] },
-  zones: { t: 'Heart rate zones', p: 'Time in each heart-rate zone during this activity, from WHOOP.' },
+    n: ['Wake events are the disturbances your watch counted.'] },
+  zones: { t: 'Heart rate zones', p: 'Time in each heart-rate zone during this activity.' },
 };
 function wStatHead(label, ikey, metric) {
   return `<div class="wch">${metric ? `<button class="wlab" data-act="nav" data-s="trend" data-m="${metric}" data-d="${wDay()}">${esc(label)}</button>` : `<span class="wlab">${esc(label)}</span>`}<button class="winfo" data-act="winfo" data-k="${ikey}" aria-label="About ${esc(label)}" aria-haspopup="dialog">${INFO}</button></div>`;
@@ -352,7 +355,7 @@ function vRecovery() {
   return h + wSrc(d);
 }
 function vAlcohol() { // "Recovery the morning after": Body's two cards on a screen of their own
-  const d = wDay(); return wBack() + wTitle('From Body', 'Recovery the morning after') + (recAfterCard() || '') + (alcoholCard() || '') + (recAfterCard() || alcoholCard() ? '' : '<p class="small dim">Not enough nights yet.</p>') + alcRow(d);
+  const d = wDay(); return wBack() + (recAfterCard() || '') + (alcoholCard() || '') + (recAfterCard() || alcoholCard() ? '' : '<p class="small dim">Not enough nights yet.</p>') + alcRow(d);
 }
 
 /* ---------- Strain detail ---------- */
@@ -381,9 +384,9 @@ function vStrain() {
 function vActivity() {
   const d = ui.np?.d || today(), a = STATE.d[d]?.acts?.[ui.np?.i];
   if (!a) return wBack() + '<p class="small dim">That activity isn’t here any more.</p>';
-  const s = clockMin(a.t), e = actEnd(a);
+  const s = actStart(a), e = actEnd(a);
   let h = wBack() + wBigRing(a.str / 21, WC.strain, strIn(a.str), 'Activity strain', `Activity strain ${a.str == null ? 'unknown' : fmtS(a.str)}`); // v1.110: name in the header
-  h += `<span class="wlab dim wsub">${d === today() ? 'Today' : fmtDow(d) + ' ' + fmtDate(d)}${s != null ? ` · ${wSpan(a.t, `${pad(Math.floor(e / 60) % 24)}:${pad(Math.round(e % 60))}`)}` : ''}</span>`;
+  h += `<span class="wlab dim wsub">${d === today() ? 'Today' : fmtDow(d) + ' ' + fmtDate(d)}${s != null ? ` · ${spanTxt(s, e)}` : ''}</span>`;
   const t = (lab, v, u) => `<div><span class="wlab">${lab}</span><b class="wnum">${v == null ? '–' : v}${v != null && u ? `<small>${u}</small>` : ''}</b></div>`;
   h += `<div class="wtiles4">${t('Duration', a.min != null ? wHM(a.min) : null)}${t('Calories', a.kcal != null ? fmt(a.kcal, 0) : null, 'kcal')}${t('Average HR', a.ahr, 'bpm')}${t('Max HR', a.mhr, 'bpm')}</div>`;
   if (a.z) { const mx = Math.max(...a.z, 1);

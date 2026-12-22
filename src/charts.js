@@ -69,7 +69,8 @@ function drawChart(el, cfg) {
       s += `<path d="${d}" fill="none" stroke="${se.color}" stroke-width="${se.w || 2}" stroke-linejoin="round" stroke-linecap="round" ${se.faint ? 'stroke-opacity=".45"' : ''}/>`;
     }
     if (se.dots) for (const p of pts) s += se.faint ? `<circle cx="${X(p.x)}" cy="${Y(p.y)}" r="${se.r || 3}" fill="${se.color}" fill-opacity=".4"/>` : `<circle cx="${X(p.x)}" cy="${Y(p.y)}" r="${se.r || 3}" fill="var(--card-bg)" stroke="${se.color}" stroke-width="1.8"/>`; // hollow, as WHOOP's
-    if (lab) for (const p of pts) s += `<text x="${X(p.x)}" y="${Y(p.y) - 9}" class="lbl" text-anchor="middle" style="fill:${se.color}">${esc(lab(p))}</text>`;
+    if (lab) for (const [i, p] of pts.entries()) { const a = pts[i - 1]?.y ?? p.y, b = pts[i + 1]?.y ?? p.y; // labels keep off the line: under a dip, beside a slope
+      s += `<text x="${X(p.x) + (a > p.y && p.y > b ? 9 : a < p.y && p.y < b ? -9 : 0)}" y="${Y(p.y) + (a > p.y && b > p.y ? 18 : -9)}" class="lbl" text-anchor="middle" style="fill:${se.color}">${esc(lab(p))}</text>`; }
     if (se.end && pts.length) { const p = pts[pts.length - 1]; s += `<circle cx="${X(p.x)}" cy="${Y(p.y)}" r="4" fill="${se.color}" stroke="var(--card-bg)" stroke-width="2"/>`; }
   }
   s += `<line class="xhair" x1="0" x2="0" y1="${m.t}" y2="${m.t + ih}" visibility="hidden"/><rect x="${m.l}" y="${m.t}" width="${iw}" height="${ih}" fill="transparent"/></svg><div class="ctip" hidden></div>`;

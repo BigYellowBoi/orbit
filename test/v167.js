@@ -56,7 +56,7 @@ const ok = (c, msg) => { if (c) passes++; else { fails++; console.log('FAIL', ms
   ok(await p.locator('.hbars.proj .fill.plan').count() > 0, 'planned sets drawn outlined');
   ok(await p.locator('.hbars .tn-warn').count() === 0, 'no warning colour below the band');
   await quads.click(); await p.waitForTimeout(150);
-  ok(await p.evaluate(() => ui.volG) === 'quads' && /Quads/.test(await p.locator('[data-card="volsrc"] .eyebrow').textContent()), 'tapping a bar opens its breakdown');
+  ok(await p.evaluate(() => ui.volG) === 'quads' && /Quads/.test(await p.locator('[data-card="volsrc"] tr.grp th').first().textContent()), 'tapping a bar opens its breakdown');
   ok(await p.locator('[data-card="volsrc"] tbody').count() === 1, 'only that muscle in the breakdown');
   await p.click('[data-card="volsrc"] [data-act="volg"][data-g=""]'); ok(await p.evaluate(() => ui.volG) === null, 'All muscles shows every muscle again');
   const dayCells = await p.$$eval('[data-card="volsrc"] td.dy', tds => tds.map(t => t.textContent));

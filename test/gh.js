@@ -177,6 +177,16 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   await B2.evaluate(() => GH.sync()); await wait(800);
   check(await B2.evaluate(() => S().proteinT) === 195, 'B has A’s change');
 
+  console.log('6f. An edit made mid-push never drops the ones going up from the disk copy (v1.145)');
+  const mid = await A.evaluate(async () => {
+    const real = GH.req, day = (d, note) => { const w = newWorkout(d, order()[0]); w.date = d; w.note = note; STATE.w[d] = w; saveW(d); }; let disk = null;
+    GH.req = function (m, u, b) { if (m === 'POST' && /trees/.test(u) && !disk) { day('2026-10-21', 'during'); disk = JSON.parse(localStorage.getItem(GH_META)).dirty; } return real.call(this, m, u, b); };
+    day('2026-10-20', 'before'); await GH.sync(); GH.req = real; return disk && Object.values(disk).flat();
+  });
+  check(mid?.includes('2026-10-20') && mid.includes('2026-10-21'), 'both days still count as unsent on disk: ' + mid);
+  await wait(2500); await A.evaluate(() => GH.sync()); await wait(400);
+  check(['2026-10-20', '2026-10-21'].every(d => read('orbit/wk/2026-10.json')?.items?.[d]) && await A.evaluate(() => !Object.keys(JSON.parse(localStorage.getItem(GH_META)).dirty).length), 'both arrive, nothing left unsent');
+
   console.log('7. Restore on A replaces data everywhere');
   await A.evaluate(() => { restoreBackup({ app: 'orbit', settings: S(), workouts: { '2026-08-08': { date: '2026-08-08', s: order()[0], ex: [] } }, days: {} }); }); await wait(2600);
   const f7 = Object.keys(files()).sort();

@@ -63,7 +63,7 @@ function emptyW(w) { // a session started here (w.nw, set by Log) with nothing i
 /* Finished sessions (v1.67): a log stays in progress until Done (w.fin). Logs from before that release have no flag and
    count as finished, as do rest days and logs made on a past day. In-progress ticked sets still count for Volume and the heatmap. */
 const FIN_FROM = '2026-10-25';
-function isFin(w) { return !!w && (!!w.fin || !!w.rest || w.date < FIN_FROM); }
+function isFin(w) { return !!w && (!!w.fin || !!w.rest || w.date < FIN_FROM || w.date < today()); } // v1.145: a day that's over is finished work, Done tapped or not (a saved session used to stay out of History for good)
 const NOLOAD = new Set(['bw']); // units with no load to fill in: reps alone fill a set
 function setFilled(s, u) { return s.r > 0 && (NOLOAD.has(u) || s.w != null); }
 function exFilled(e) { return !!e && (e.sets || []).length > 0 && e.sets.every(s => setFilled(s, exDef(e.id).u)); } // every set of one exercise filled (v1.76: its log card folds)
@@ -178,7 +178,7 @@ function fmtLoad(exId, w) {
   return `${fmt(w, 2)}`;
 }
 function fmtSet(exId, s) { // "44 kg × 7", "2.75 pl × 8", "BW+5 × 8", "12 reps" (v1.36: units and spaces everywhere)
-  const u = exDef(exId).u; if (u === 'bw' && !s.w) return `${s.r} reps`;
+  const u = exDef(exId).u; if (u === 'bw' && !s.w) return plur(+s.r, 'rep');
   return `${fmtLoad(exId, s.w)}${u === 'kg' ? ' kg' : ''} × ${s.r}`;
 }
 function setsTxt(exId, sets) { // compress "48 kg × 6, 48 kg × 6" to "48 kg × 6 (2 sets)"
@@ -186,7 +186,7 @@ function setsTxt(exId, sets) { // compress "48 kg × 6, 48 kg × 6" to "48 kg ×
   for (const p of parts) { const l = out[out.length - 1]; if (l && l.p === p) l.n++; else out.push({ p, n: 1 }); }
   return out.map(o => o.n > 1 ? `${o.p} (${o.n} sets)` : o.p).join(', ');
 }
-function scoreTxt(exId, v) { const u = exDef(exId).u; return u === 'bw' && !bwScored(exId) ? `${fmt(v, 0)} reps` : u === 'bw' ? `${fmt(v, 1)} kg` : u === 'plates' ? `${fmt(v, 2)} pl` : `${fmt(v, 1)} kg`; }
+function scoreTxt(exId, v) { const u = exDef(exId).u; return u === 'bw' && !bwScored(exId) ? plur(Math.round(v), 'rep') : u === 'bw' ? `${fmt(v, 1)} kg` : u === 'plates' ? `${fmt(v, 2)} pl` : `${fmt(v, 1)} kg`; }
 
 /* ============================================================
    EXERCISE ORDER (v1.43)
@@ -413,7 +413,7 @@ function setAim(exId, before, j, sg = suggest(exId, before)) {
 /* Overload during a cut: a deficit of ~500 kcal a day blunts muscle gain though strength mostly holds (Murphy & Koehler, 2022);
    at Louis's size that is roughly 0.5% of body weight a week, so faster loss flags the Overload setting. */
 function cutCheck() { const r = weightRate(); return r && r.pct <= -0.5 ? r : null; }
-function suggestTxt(exId, sg) { const u = exDef(exId).u, w = fmt(sg.w, 2); return u === 'bw' ? (sg.w ? `BW+${w} × ${sg.r}` : `${sg.r} reps`) : `${w} ${u === 'plates' ? 'pl' : 'kg'} × ${sg.r}`; }
+function suggestTxt(exId, sg) { const u = exDef(exId).u, w = fmt(sg.w, 2); return u === 'bw' ? (sg.w ? `BW+${w} × ${sg.r}` : plur(sg.r, 'rep')) : `${w} ${u === 'plates' ? 'pl' : 'kg'} × ${sg.r}`; }
 
 /* ============================================================
    WORKOUTS
@@ -455,6 +455,7 @@ function moveEx(w, from, to) {
   const [m] = w.ex.splice(from, 1); w.ex.splice(to, 0, m); return true;
 }
 const movedIdx = (i, from, to) => i == null || i < 0 ? i : i === from ? to : from < to && i > from && i <= to ? i - 1 : from > to && i >= to && i < from ? i + 1 : i; // where index i sits after moveEx
+const goneIdx = (i, gone) => i == null || i < gone ? i : i === gone ? null : i - 1; // and after an exercise is removed (v1.145)
 function newWorkoutAuto(date, sid) { const w = newWorkout(date, sid); autoCardio(w); return w; }
 function restRecord(date) { // a rest day: fills a planned rest slot if one is due, otherwise the rotation waits
   const next = sessionFor(date), s = isRestSlot(next) ? next : '_rest';

@@ -86,7 +86,7 @@ const ok = (c, msg) => { if (c) passes++; else { fails++; console.log('FAIL', ms
     bump(); return recoveryAfter(); });
   ok(rows.every(r => r.avg === 80) && rows.reduce((a, r) => a + r.alc, 0) === 5, 'alcohol mornings out of the averages, counted apart');
   await p.evaluate(() => go('body'));
-  ok(await p.locator('.alcrow').count() === 1, 'Body card shows After alcohol on its own row');
+  ok(await p.locator('.aftalc').count() === 1, 'Body card shows After alcohol on its own row');
 
   ok(!errs.length, 'no page errors: ' + errs.join(' | '));
   await b.close();

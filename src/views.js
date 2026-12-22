@@ -119,14 +119,14 @@ function doneHero(w, idx, o) { // today after Done: a summary, with the log one 
     ${w.cardio?.done ? `<p class="small dim">${esc(w.cardio.name)} · ${w.cardio.min || 0} min</p>` : ''}
     <div class="btnrow" style="justify-content:space-between"><button class="btn sm ghost" data-act="edittoday">${w.cardio?.done || w.note ? 'Edit day' : 'Log cardio or notes'}</button><button class="link dim" data-act="unrest">Undo rest day</button></div></section>`;
   const prs = prsIn(w);
-  return `<section class="card hero shero${ui.justDone ? ' just' : ''}" style="${heroCol(w.s)}"><div class="card-h"><span class="eyebrow">Logged today · ${idx + 1} of ${o.length}</span>${pill('good', 'Done')}</div>
-    <div class="rot">${o.map((id, i) => `<i class="${i === idx ? 'on' : i < idx ? 'done' : ''}"></i>`).join('')}</div>
+  return `<section class="card hero shero${ui.justDone ? ' just' : ''}" style="${heroCol(w.s)}"><div class="card-h"><span class="eyebrow">Logged today${idx >= 0 ? ` · ${idx + 1} of ${o.length}` : ''}</span>${pill('good', 'Done')}</div>
+    ${idx >= 0 ? `<div class="rot">${o.map((id, i) => `<i class="${i === idx ? 'on' : i < idx ? 'done' : ''}"></i>`).join('')}</div>` : ''}
     <div><h1>${esc(sessName(w))}</h1><p class="focus">${esc(sessDef(w.s)?.focus || '')}</p></div>
     ${doneActs(w)}
     ${(() => { // v1.70: working sets against their Aims (replaced the tonnage comparison with the last same session)
       const a = aimsMet(w), nb = prs.length ? ` · ${prs.length} new best${prs.length > 1 ? 's' : ''}` : ''; if (!a.n) return nb ? `<p class="small dim">${nb.slice(3)}</p>` : '';
       const sh = a.short.slice(0, 3).map(x => `${exDef(x.id).name} set ${x.k}`).join(', ') + (a.short.length > 3 ? ` +${a.short.length - 3}` : '');
-      return `<p class="small dim">Aims: ${a.met === a.n ? `all ${a.n} sets met` : `${a.met} of ${a.n} sets met · ${a.short.length} short (${esc(sh)})`}${nb}</p>`; })()}
+      return `<p class="small dim">Aims: ${a.met === a.n ? `all ${plur(a.n, 'set')} met` : `${a.met} of ${a.n} sets met · ${a.short.length} short (${esc(sh)})`}${nb}</p>`; })()}
     ${prs.length ? `<div class="chips">${prs.slice(0, 6).map(p => `<span class="pill acc">${esc(exDef(p.id).name)} ${esc(fmtSet(p.id, p.s))}</span>`).join('')}</div>` : ''}
     <button class="btn wide ghost" data-act="edittoday">Edit log</button></section>`;
 }
@@ -138,7 +138,7 @@ function stripHTML() { // the next days; tap one to plan it as a rest day (or un
   const up = upcoming(Math.max(5, order().length + 1)), t = today(), pick = up.find((u, i) => i > 0 && u.date === ui.restPick);
   const later = (S().restPlan || []).filter(d => d >= t).sort(), lab = d => `${fmtDow(d)} ${fmtDate(d)}`;
   let h = `<section class="sec"><div class="sec-h"><h2 class="wh2 gh">Coming up</h2><button class="link" data-act="restplan">${ui.restPlanOpen ? 'Done' : `Plan rest${later.length ? ` (${later.length})` : ''}`}</button></div><div class="strip">${up.map((u, i) => {
-    const cls = `sd ${i === 0 ? (pick ? '' : 'now') + (u.done ? ' done' : '') : ''} ${u.s === '_rest' || isRestSlot(u.s) ? 'rest' : ''} ${u.planned || u.swapped ? 'planned' : ''} ${pick && pick.date === u.date ? 'pick' : ''}`;
+    const cls = `sd ${i === 0 ? (pick ? '' : 'now') + (u.done && isFin(STATE.w[u.date]) ? ' done' : '') : ''} ${u.s === '_rest' || isRestSlot(u.s) ? 'rest' : ''} ${u.planned || u.swapped ? 'planned' : ''} ${pick && pick.date === u.date ? 'pick' : ''}`;
     const inner = `<small>${i === 0 ? 'Today' : i === 1 ? 'Tmrw' : esc(fmtDow(u.date))}</small><b>${esc(slotName(u.s))}</b>`;
     return i > 0 ? `<button class="${cls}" data-act="strippick" data-date="${u.date}" aria-label="${esc(lab(u.date))}: ${esc(slotName(u.s))}">${inner}</button>` : `<div class="${cls}" data-now="1">${inner}</div>`; }).join('')}</div>`;
   if (pick) {
@@ -210,7 +210,7 @@ function vInjuries() {
     const others = Object.keys(S().ex).filter(id => S().ex[id].name && !inSess.has(id) && !injVerdict(id, i, t, false));
     const pains = []; for (const id of new Set([...inSess, ...Object.keys(i.ex || {})])) for (const x of painHist(id, i, addDays(t, 1))) pains.push({ id, ...x });
     pains.sort((a, b) => a.date < b.date ? 1 : -1);
-    h += `<section class="card"><div class="card-h"><h2>${esc(injLabel(i))}</h2>${pill(i.sev === 'niggle' ? 'warn' : 'bad', INJ_SEV[i.sev]?.[0] || '')}</div>
+    h += `<section class="card"><div class="card-h"><h2>${esc(injLabel(i))}</h2>${pill(i.sev === 'niggle' ? 'warn' : 'inj', INJ_SEV[i.sev]?.[0] || '')}</div>
       <p class="xs muted">Since ${esc(fmtDow(i.start))} ${esc(fmtD(i.start))} · ${diffDays(i.start, t) + 1} day${diffDays(i.start, t) ? 's' : ''}</p>
       ${i.note ? `<p class="small">${esc(i.note)}</p>` : ''}
       <div class="painchk"><span>How it feels today</span>${injDayChips(i, t)}</div>
@@ -247,7 +247,7 @@ function vLog() {
 }
 function sessTopTxt(w) { // the session bar's line: done working sets of all working sets, and tonnage (v1.51: warm-ups out of both, rebuilt whole on every change)
   const sd = sessDef(w.s), st = wStats(w), n = sum((w.ex || []).map(e => e.sets.filter(x => x.t !== 'w').length));
-  return `${sd?.focus ? sd.focus + ' · ' : ''}${st.sets} / ${n} sets${st.kg ? ` · ${fmt(st.kg / 1000, 1)} t moved` : ''}`;
+  return `${sd?.focus ? sd.focus + ' · ' : ''}${st.sets} / ${plur(n, 'set')}${st.kg ? ` · ${fmt(st.kg / 1000, 1)} t moved` : ''}`;
 }
 // v1.67: today's log offers Done only once every set has weight and reps; until then Save keeps it in progress
 function endBtn(w) { return allFilled(w) ? `<button class="btn wide" id="logend" data-act="logdone">Done</button>` : `<button class="btn wide" id="logend" data-act="logkeep">Save</button>`; }
@@ -297,7 +297,7 @@ function logBody(d) {
 /* v1.64: cardio and workout duration fold into one row (WHOOP fills both); open it to pick the cardio type or type minutes. */
 function extrasHTML(w, wl) {
   const c = w.cardio, open = !!ui.extrasOpen, dur = sessDur(w);
-  const bits = [c === null ? 'no cardio' : c?.done ? `${c.name} ${fmt(c.min || 0, 0)} min${c.src === 'whoop' ? ` (${devName(w.date)})` : ''}` : `${(c?.name || S().cardio.name)} not logged`, dur ? `${fmtDur(dur)}${wl != null ? ' (WHOOP)' : ''}` : ''].filter(Boolean);
+  const bits = [c === null ? 'no cardio' : c?.done ? `${c.name} ${fmt(c.min || 0, 0)} min${c.src === 'whoop' ? ` (${devName(w.date)})` : ''}` : `${(c?.name || S().cardio.name)} not logged`, dur ? `${fmtDur(dur)}${wl != null ? ` (${devName(w.date)})` : ''}` : ''].filter(Boolean);
   let h = `<button class="exsum" data-act="extras" aria-expanded="${open}"><span>Cardio and duration · ${esc(bits.join(' · '))}</span><span class="chev">${ICON.down}</span></button>`;
   if (!open) return h;
   return h + cardioCard(w) + `<section class="card">${wl != null ? `<div class="fl"><span>Workout duration</span><b class="roval">${esc(fmtDur(wl * 60))} <small>${devName(w.date)}</small></b></div>` : `<label class="fl">Workout duration (min)<input class="in" id="wdur" inputmode="numeric" data-in="durmin" value="${w.durMin ?? ''}" placeholder="optional"></label>`}</section>`;
@@ -378,7 +378,7 @@ function exShutHTML(w, e, i, prSet) {
 function rirTxt(n) { return n ? `${n} rep${n === 1 ? '' : 's'} in reserve` : 'to failure'; }
 function rqVal(e, s) { return s.q != null ? s.q : exRir(e.id); }
 function rqBtn(e, i, j, s) { const v = rqVal(e, s), set = s.q != null;
-  return `<button class="rq${set ? ' on' : ''}" data-act="setq" data-e="${i}" data-s="${j}" aria-label="Set ${j + 1}: ${v ? v + ' reps left' : 'to failure'}${set ? '' : ', the default'}. Tap to change">${v ? v : 'F'}</button>`; }
+  return `<button class="rq${set ? ' on' : ''}" data-act="setq" data-e="${i}" data-s="${j}" aria-label="Set ${j + 1}: ${v ? plur(v, 'rep') + ' left' : 'to failure'}${set ? '' : ', the default'}. Tap to change">${v ? v : 'F'}</button>`; }
 function exCard(w, e, i, prSet) {
   if (exShut(w, e, i)) return exShutHTML(w, e, i, prSet);
   const def = exDef(e.id), u = UNITS[def.u] || UNITS.kg, open = ui.exHist === i;
@@ -457,12 +457,12 @@ function vHistory() {
     if (s !== wk) {
       if (wk) h += `</div>`;
       wk = s; const inW = ws.filter(x => weekStart(x.date) === s && !x.rest);
-      h += `<div class="sec-h"><span class="eyebrow">Week of ${esc(fmtDate(s))}</span><span class="xs muted">${inW.length} sessions · ${sum(inW.map(x => wStats(x).sets))} sets</span></div><div class="hist">`;
+      h += `<div class="sec-h"><span class="eyebrow">Week of ${esc(fmtDate(s))}</span><span class="xs muted">${plur(inW.length, 'session')} · ${plur(sum(inW.map(x => wStats(x).sets)), 'set')}</span></div><div class="hist">`;
     }
     const st = wStats(w), prs = prsIn(w).length, rec = dayVal(w.date, 'rec'), str = dayVal(w.date, 'str');
     const hq = [sessName(w), ...(w.ex || []).filter(e => doneSets(e).length).map(e => exDef(e.id).name), w.note || '', ...(w.ex || []).map(e => e.note || '')].join(' ').toLowerCase();
     h += `<button class="hrow" data-act="openlog" data-d="${w.date}" data-q="${esc(hq)}" data-s="${esc(w.rest ? '_rest' : w.s)}"><span class="hdate"><b>${esc(w.date.slice(8))}</b><small>${esc(fmtDow(w.date))}</small></span>
-      <span class="hmain"><b${w.rest ? ' class="dim"' : ''}>${w.rest ? '' : `<i class="sesslg" style="background:${sessCol(w.s)}"></i>`}${esc(sessName(w))}</b><small>${w.rest ? (st.cardio ? `${st.cardio} min ${esc(w.cardio.name.toLowerCase())}` : 'No training') : `${st.sets} sets`}${sessDur(w) ? ` · ${fmtDur(sessDur(w))}` : ''}${!w.rest && st.cardio ? ` · ${st.cardio} min ${esc(w.cardio.name.toLowerCase())}` : ''}${prs ? ` · ${prs} best${prs > 1 ? 's' : ''}` : ''}</small></span>
+      <span class="hmain"><b${w.rest ? ' class="dim"' : ''}>${w.rest ? '' : `<i class="sesslg" style="background:${sessCol(w.s)}"></i>`}${esc(sessName(w))}</b><small>${w.rest ? (st.cardio ? `${st.cardio} min ${esc(w.cardio.name.toLowerCase())}` : 'No training') : plur(st.sets, 'set')}${sessDur(w) ? ` · ${fmtDur(sessDur(w))}` : ''}${!w.rest && st.cardio ? ` · ${st.cardio} min ${esc(w.cardio.name.toLowerCase())}` : ''}${prs ? ` · ${prs} best${prs > 1 ? 's' : ''}` : ''}</small></span>
       ${rec != null || str != null ? `<span class="hwh">${rec != null ? `<b class="tn-${recTone(rec)}" aria-label="Recovery ${Math.round(rec)}%">${Math.round(rec)}%</b>` : ''}${str != null ? `<b class="strain" aria-label="Strain ${fmtS(str)}">${fmtS(str)}</b>` : ''}</span>` : '<span></span>'}${w.note && w.note.trim() ? `<span class="hnote">${esc(w.note.trim())}</span>` : ''}</button>`;
   }
   return h + `</div>`;
@@ -491,7 +491,7 @@ function calendarHTML(ws) {
       : `<span class="cd${d === t ? ' now' : ''}${d > t ? ' fut' : ''}"><b>${i}</b></span>`; }
   const name = new Date(Date.UTC(yy, mm, 1)).toLocaleDateString('en-AU', { timeZone: 'UTC', month: 'long', year: 'numeric' });
   const legend = o.filter(id => !isRestSlot(id)).map(id => `<span><i style="background:${pc(id)}"></i>${esc(sessDef(id).name)}</span>`).join('') + (Object.values(by).some(w => w.rest) ? '<span><i class="rest"></i>Rest</span>' : '') + (prest.size ? '<span><i class="prest"></i>Planned rest</span>' : '');
-  return `<section class="card cal"><div class="card-h"><h2>${esc(name)}</h2><div class="ex-nav"><button class="iconbtn sm" data-act="calmon" data-n="-1" aria-label="Previous month">‹</button><button class="iconbtn sm" data-act="calmon" data-n="1" aria-label="Next month" ${off >= calMax() ? 'disabled' : ''}>›</button></div></div>
+  return `<section class="card cal"><div class="card-h"><h2>${esc(name)}</h2><div class="ex-nav"><button class="iconbtn sm" data-act="calmon" data-n="-1" aria-label="Previous month">${HS_CHEV(1)}</button><button class="iconbtn sm" data-act="calmon" data-n="1" aria-label="Next month" ${off >= calMax() ? 'disabled' : ''}>${HS_CHEV(0)}</button></div></div>
     <div class="calg">${['M', 'T', 'W', 'T', 'F', 'S', 'S'].map(d => `<span class="cdh">${d}</span>`).join('')}${cells}</div><div class="calk">${legend}</div></section>`;
 }
 
@@ -542,7 +542,7 @@ function heatHTML() {
   const tone = v => !v ? 'h0' : v < 3 ? 'h1' : v < 10 ? 'h2' : v <= 20 ? 'h3' : 'h4';
   return `<section class="card"><div class="card-h">${iH2('Weekly sets by muscle', 'heat', 'Hard sets per muscle each week (Monday start), compounds counting half for the muscles they also work, warm-ups left out.', 'The colours follow the Volume bands: about 3 a week holds, 10–20 grows. This week so far is outlined.')}<span class="eyebrow">by week</span></div>
     <div class="tblwrap"><table class="heat"><thead><tr><th></th>${wks.map((w, i) => `<th class="${i < 4 ? 'old' : ''}" title="Week of ${esc(fmtDate(w.ws))}">${esc(fmtDate(w.ws).split(' ')[0])}<br><span>${esc(fmtDate(w.ws).split(' ')[1] || '')}</span></th>`).join('')}</tr></thead><tbody>
-    ${gs.map(g => `<tr><th>${esc(GROUPS[g])}</th>${wks.map((w, i) => { const v = w.v[g] || 0; return `<td class="${tone(v)}${w.cur ? ' cur' : ''}${i < 4 ? ' old' : ''}" title="${esc(GROUPS[g])}, week of ${esc(fmtDate(w.ws))}: ${fmt(v, 1)} sets">${v ? fmt(v, v % 1 ? 1 : 0) : ''}</td>`; }).join('')}</tr>`).join('')}
+    ${gs.map(g => `<tr><th>${esc(GROUPS[g])}</th>${wks.map((w, i) => { const v = w.v[g] || 0; return `<td class="${tone(v)}${w.cur ? ' cur' : ''}${i < 4 ? ' old' : ''}" title="${esc(GROUPS[g])}, week of ${esc(fmtDate(w.ws))}: ${fmt(v, 1)} set${v === 1 ? '' : 's'}">${v ? fmt(v, v % 1 ? 1 : 0) : ''}</td>`; }).join('')}</tr>`).join('')}
     </tbody></table></div><div class="legend heatk"><span><i class="h1"></i>under 3</span><span><i class="h2"></i>3–10</span><span><i class="h3"></i>10–20</span><span><i class="h4"></i>over 20</span></div></section>`;
 }
 /* Recovery vs performance (v1.37): each session's lifts against the median of that lift's previous 3 sessions (top e1RM),
@@ -555,16 +555,16 @@ function recPerfData() {
   return out;
 }
 function recPerfHTML() {
-  const pts = recPerfData(); if (pts.length < 3) return `<section class="card"><div class="card-h"><h2>Recovery and performance</h2></div><p class="small dim">Needs a few sessions on days with a WHOOP recovery, and lifts with 3 sessions behind them.</p></section>`;
+  const pts = recPerfData(); if (pts.length < 3) return `<section class="card"><div class="card-h"><h2>Recovery and performance</h2></div><p class="small dim">Needs a few sessions on days with a recovery score, and lifts with 3 sessions behind them.</p></section>`;
   const bk = [['good', 'Green', p => p.rec >= 67], ['warn', 'Yellow', p => p.rec >= 34 && p.rec < 67], ['bad', 'Red', p => p.rec < 34]].map(([tone, l, f]) => { const v = pts.filter(f); return { tone, l, n: v.length, m: v.length ? mean(v.map(p => p.p)) : null }; });
   const n = pts.length, mx = mean(pts.map(p => p.rec)), my = mean(pts.map(p => p.p)), sxx = sum(pts.map(p => (p.rec - mx) ** 2)), b = sxx ? sum(pts.map(p => (p.rec - mx) * (p.p - my))) / sxx : 0, a = my - b * mx;
   const r = sxx && pts.some(p => p.p !== my) ? sum(pts.map(p => (p.rec - mx) * (p.p - my))) / Math.sqrt(sxx * sum(pts.map(p => (p.p - my) ** 2))) : 0;
   const series = [{ color: 'var(--ink-3)', pts: [{ x: 0, y: a }, { x: 100, y: a + b * 100 }], w: 1.5, faint: true }];
   for (const [tone, f] of [['good', p => p.rec >= 67], ['warn', p => p.rec >= 34 && p.rec < 67], ['bad', p => p.rec < 34]]) series.push({ color: `var(--${tone})`, pts: pts.filter(f).map(p => ({ x: p.rec, y: p.p })), line: false, dots: true, r: 4 });
   const byX = {}; for (const p of pts) (byX[Math.round(p.rec)] = byX[Math.round(p.rec)] || []).push(p);
-  return `<section class="card"><div class="card-h">${iH2('Recovery and performance', 'recperf', "Lifts against their last 3 sessions (%), by that morning's recovery.", `Each dot is a session: the average of its lifts' best estimated 1RM against the median of that lift's previous 3 sessions, so 0% is a typical day for you.`, `Line: the straight-line fit (r = ${fmt(r, 2)}${n < 15 ? '; with under 15 sessions treat it as a hint' : ''}).`)}<span class="eyebrow">${n} sessions</span></div>
-    ${chartHTML({ h: 180, x0: 0, x1: 100, xTicks: [0, 33, 67, 100], xFmt: x => x + '%', yFmt: v => (v > 0 ? '+' : '') + fmt(v, 0) + '%', yPad: 1, refY: { v: 0 }, series, hoverXs: Object.keys(byX).map(Number), tip: x => (byX[x] || []).map(p => `<b>${esc(fmtDate(p.date))}</b> ${esc(p.s)}<br>${fmt(p.rec, 0)}% recovery · ${p.p >= 0 ? '+' : '−'}${fmt(Math.abs(p.p), 1)}%`).join('<br>'), label: 'Recovery against performance' })}
-    <div class="rtiles">${bk.map(x => `<div class="rt"><span><i class="dot" style="background:var(--${x.tone})"></i>${x.l}</span>${x.m == null ? '<b class="nil">–</b>' : `<b>${x.m >= 0 ? '+' : '−'}${fmt(Math.abs(x.m), 1)}<small>%</small></b>`}<em>${x.n} session${x.n === 1 ? '' : 's'}</em></div>`).join('')}</div></section>`;
+  return `<section class="card"><div class="card-h">${iH2('Recovery and performance', 'recperf', "Lifts against their last 3 sessions (%), by that morning's recovery.", `Each dot is a session: the average of its lifts' best estimated 1RM against the median of that lift's previous 3 sessions, so 0% is a typical day for you.`, `Line: the straight-line fit (r = ${fmt(r, 2)}${n < 15 ? '; with under 15 sessions treat it as a hint' : ''}).`)}<span class="eyebrow">${plur(n, 'session')}</span></div>
+    ${chartHTML({ h: 180, x0: 0, x1: 100, xTicks: [0, 33, 67, 100], xFmt: x => x + '%', yFmt: v => (v > 0 ? '+' : '') + fmt(v, 0) + '%', yPad: 1, refY: { v: 0 }, series, hoverXs: Object.keys(byX).map(Number), tip: x => (byX[x] || []).map(p => `<b>${esc(fmtDate(p.date))}</b> ${esc(p.s)}<br>${fmt(p.rec, 0)}% recovery · ${fmtSg(p.p, 1)}%`).join('<br>'), label: 'Recovery against performance' })}
+    <div class="rtiles">${bk.map(x => `<div class="rt"><span><i class="dot" style="background:var(--${x.tone})"></i>${x.l}</span>${x.m == null ? '<b class="nil">–</b>' : `<b>${fmtSg(x.m, 1)}<small>%</small></b>`}<em>${x.n} session${x.n === 1 ? '' : 's'}</em></div>`).join('')}</div></section>`;
 }
 /* Exercise order (v1.43): what the model has learned, per lift (see EXERCISE ORDER in engine.js) */
 /* Exercise order (v1.64, rewritten as a list): how much weaker each lift is in its usual place than if done first, and
@@ -601,13 +601,13 @@ function vStrength() {
   const cards = [];
   cards.push({ k: 'chart', t: 'Lift chart', h: `<section class="card" id="liftchart"><label class="fl">Lift<select class="in" id="liftpick" data-in="lift">${exOpts(ids, pick)}</select></label>
     ${scored ? `<div class="seg full" role="group" aria-label="Measure">${mets.map(k => `<button class="${k === m ? 'on' : ''}" aria-pressed="${!!(k === m)}" data-act="liftm" data-v="${k}">${LIFT_M[k]}</button>`).join('')}</div>` : ''}<span class="small dim">${esc(yLab)}</span>
-    ${chartHTML({ h: 170, ...ax, refY: null, yPad: padY, yFmt: v => m === 'rel' ? fmt(v, 2) + '×' : fmt(v, u === 'plates' && m !== 'vol' && m !== 'reps' ? 2 : 0), series: [{ color: 'var(--s1)', pts: ser.map(p => ({ x: xi(p.date), y: p.y })), dots: true, r: 3.5, end: true }], hoverXs: ser.map(p => xi(p.date)), tip: x => { const p = ser.find(q => xi(q.date) === x); return p ? `<b>${esc(fmtDate(p.date))}</b><br>${esc(fmtSet(pick, p.top))} · ${esc(m === 'e1rm' ? scoreTxt(pick, p.y) : m === 'vol' ? fmt(p.y, 0) + ' ' + unit + ' × reps' : m === 'reps' ? p.y + ' reps at ' + fmtLoad(pick, p.mw) + (u === 'kg' ? ' kg' : '') : m === 'rel' ? fmt(p.y, 2) + '× body weight' : fmtLoad(pick, p.y) + (u === 'kg' ? ' kg' : ''))}` : ''; }, empty: 'No sets logged for this lift yet', label: 'Lift trend' })}
+    ${chartHTML({ h: 170, ...ax, refY: null, yPad: padY, yFmt: v => m === 'rel' ? fmt(v, 2) + '×' : fmt(v, u === 'plates' && m !== 'vol' && m !== 'reps' ? 2 : 0), series: [{ color: 'var(--s1)', pts: ser.map(p => ({ x: xi(p.date), y: p.y })), dots: true, r: 3.5, end: true }], hoverXs: ser.map(p => xi(p.date)), tip: x => { const p = ser.find(q => xi(q.date) === x); return p ? `<b>${esc(fmtDate(p.date))}</b><br>${esc(fmtSet(pick, p.top))} · ${esc(m === 'e1rm' ? scoreTxt(pick, p.y) : m === 'vol' ? fmt(p.y, 0) + ' ' + unit + ' × reps' : m === 'reps' ? plur(p.y, 'rep') + ' at ' + fmtLoad(pick, p.mw) + (u === 'kg' ? ' kg' : '') : m === 'rel' ? fmt(p.y, 2) + '× body weight' : fmtLoad(pick, p.y) + (u === 'kg' ? ' kg' : ''))}` : ''; }, empty: 'No sets logged for this lift yet', label: 'Lift trend' })}
     ${recent.length ? `<div class="sec"><span class="eyebrow">Recent sessions</span><ul class="exlist recent">${recent.map(x => `<li><span class="mono xs">${esc(fmtD(x.date))}</span><span class="rx">${esc(setsTxt(pick, x.sets))}</span></li>`).join('')}</ul></div>` : ''}</section>` });
   const bestLogged = id => lixEx(id).list.reduce((a, x) => !a || x.sc > a.sc ? x : a, null); // stated maxes are only a starting point for the Aim, so Best waits for real sets
   const row = id => { const mm = maintenance(id), [tone, word] = MSTATE[mm.state]; return `<tr class="${id === pick && ui.lift ? 'sel' : ''}" data-act="liftsel" data-id="${id}"><td>${esc(exDef(id).name)}</td>
       <td class="n">${(b => b ? `${esc(fmtSet(id, b.top))}<br><span class="xs muted">${esc(fmtD(b.date))}</span>` : '<span class="muted">–</span>')(bestLogged(id))}</td>
       <td class="n">${mm.last ? `${esc(fmtSet(id, mm.last.top))}<br><span class="xs muted">${esc(fmtD(mm.last.date))}</span>` : '<span class="muted">–</span>'}</td>
-      <td class="n">${tone ? `<span class="pill plain ${tone}" title="${word}">${(mm.ch >= 0 ? '+' : '−') + fmt(Math.abs(mm.ch), 1)}%</span>` : `<span class="xs muted">${mm.state === 'new' ? 'Too new' : '–'}</span>`}</td></tr>`; };
+      <td class="n">${tone ? `<span class="pill plain ${tone}" title="${word}">${fmtSg(mm.ch, 1)}%</span>` : `<span class="xs muted">${mm.state === 'new' ? 'Too new' : '–'}</span>`}</td></tr>`; };
   // grouped by session in rotation order; lifts never logged wait behind Show all (v1.36)
   const logged = id => lixEx(id).list.length > 0, groups = [], seen = new Set();
   for (const sid of order()) { const sd = sessDef(sid); if (!sd || isRestSlot(sid)) continue; const g = sd.items.map(it => it.ex).filter(id => ids.includes(id) && !seen.has(id)); g.forEach(id => seen.add(id)); if (g.length) groups.push([sd.name, g]); }
@@ -628,11 +628,11 @@ function vStrength() {
   const seg = (cls, from, n) => n > 0 ? `<span class="${cls}" style="left:${pc(from)}%;width:${pc(Math.min(n, mx - from))}%"></span>` : '';
   const dayLab = d => d === t ? 'Today' : fmtDow(d);
   const capt = vw.sess.length ? `Planned: ${vw.sess.map(x => `${dayLab(x.date)} ${esc(slotName(x.s))}`).join(', ')}` : 'Nothing planned ahead';
-  cards.push({ k: 'volume', t: 'Volume, two rotations', h: `<section class="sec" data-card="volume"><div class="sec-h"><span class="eyebrow">Volume · ${rng}</span><span class="ch-t"><span class="xs muted">${esc(fmtDate(vw.ws))} – ${esc(fmtDate(vw.we))}</span>${iBtn('volume', 'Volume', `Hard sets per muscle over two full rotations (${vw.span} days: the ${rng}), so every session counts twice whatever day it is.`, `Compounds count half for the muscles they also work, and warm-ups don't count. Planned is the rest of today's sets and the sessions your rotation puts on the days ahead, at each exercise's set count; it turns solid as you tick sets. Tap a bar for its exercises.`, `The bands are the weekly ones stretched to ${vw.span} days: about 3 a week holds (Bickel et al., 2011); 10–20 a week grows (Schoenfeld et al., 2017; Pelland et al., 2024).`)}</span></div><section class="card"><div class="legend"><span><i class="vk dir"></i>Done</span><span><i class="vk ind"></i>Done, half credit</span><span><i class="vk plan"></i>Planned</span><span><i class="tk"></i>Hold, ~${fmt(HOLD, 1)}</span><span><i class="bandk"></i>Grow, ${fmt(GLO, 1)}–${fmt(GHI, 1)}</span></div>
+  cards.push({ k: 'volume', t: 'Volume, two rotations', h: `<section class="card" data-card="volume"><div class="card-h">${iH2('Volume', 'volume', `Hard sets per muscle over two full rotations (${vw.span} days: the ${rng}), so every session counts twice whatever day it is.`, `Compounds count half for the muscles they also work, and warm-ups don't count. Planned is the rest of today's sets and the sessions your rotation puts on the days ahead, at each exercise's set count; it turns solid as you tick sets. Tap a bar for its exercises.`, `The bands are the weekly ones stretched to ${vw.span} days: about 3 a week holds (Bickel et al., 2011); 10–20 a week grows (Schoenfeld et al., 2017; Pelland et al., 2024).`)}<span class="eyebrow">${esc(fmtDate(vw.ws))} – ${esc(fmtDate(vw.we))}</span></div><div class="legend"><span><i class="vk dir"></i>Done</span><span><i class="vk ind"></i>Done, half credit</span><span><i class="vk plan"></i>Planned</span><span><i class="tk"></i>Hold, ~${fmt(HOLD, 1)}</span><span><i class="bandk"></i>Grow, ${fmt(GLO, 1)}–${fmt(GHI, 1)}</span></div>
     <ul class="hbars proj">${gs.map(g => { const v = V(g), done = v.dir + v.ind;
       return `<li data-act="volg" data-g="${g}" role="button" tabindex="0" class="${ui.volG === g ? 'on' : ''}" aria-label="${esc(GROUPS[g])}: ${fmt(done, 1)} done, ${fmt(v.plan, 1)} planned. Show breakdown"><span class="lab">${esc(GROUPS[g])}</span><span class="v">${fmt(done, 1)} done${v.plan ? ` <span class="pl">+ ${fmt(v.plan, 1)} planned</span>` : ''}</span>
         <span class="trk"><span class="band" style="left:${pc(GLO)}%;width:${pc(GHI) - pc(GLO)}%"></span>${seg('fill', 0, v.dir)}${seg('fill ind', v.dir, v.ind)}${seg('fill plan', done, v.plan)}<span class="tgt" style="left:calc(${pc(HOLD)}% - 1px)"></span></span></li>`; }).join('')}</ul>
-    <p class="xs muted vcap">${capt}</p></section></section>` });
+    <p class="xs muted vcap">${capt}</p></section>` });
   cards.push({ k: 'repmax', t: 'Rep maxes', h: repMaxHTML(pick) });
   cards.push({ k: 'heat', t: 'Weekly sets by muscle', h: heatHTML() });
   cards.push({ k: 'prs', t: 'New bests', h: prTimelineHTML() });
@@ -641,10 +641,10 @@ function vStrength() {
   // the breakdown behind the Volume bars: the window's exercises per muscle, the day each is done or planned, direct or half
   const det = vw.detail, dg = GROUP_ORDER.filter(g => det[g] && (!ui.volG || ui.volG === g));
   const kindLab = r => r.kind === 'done' ? dayLab(r.date) : `${dayLab(r.date)}, planned`;
-  if (dg.length) cards.push({ k: 'volsrc', t: 'Volume breakdown', h: `<section class="sec" data-card="volsrc"><div class="sec-h"><span class="eyebrow">Volume breakdown · ${rng}${ui.volG ? ` · ${esc(GROUPS[ui.volG])}` : ''}</span>${ui.volG ? '<button class="link" data-act="volg" data-g="">All muscles</button>' : ''}</div><section class="card"><div class="tblwrap"><table class="tbl volsrc"><thead><tr><th>Exercise</th><th>Day</th><th class="n">Sets</th><th class="n">Counts</th></tr></thead>
+  if (dg.length) cards.push({ k: 'volsrc', t: 'Volume breakdown', h: `<section class="card" data-card="volsrc"><div class="card-h"><h2>Volume breakdown</h2>${ui.volG ? '<button class="link" data-act="volg" data-g="">All muscles</button>' : `<span class="eyebrow">${esc(fmtDate(vw.ws))} – ${esc(fmtDate(vw.we))}</span>`}</div><div class="tblwrap"><table class="tbl volsrc"><thead><tr><th>Exercise</th><th>Day</th><th class="n">Sets</th><th class="n">Counts</th></tr></thead>
     ${dg.map(g => { const v = V(g); return `<tbody><tr class="grp"><th scope="rowgroup" colspan="2">${esc(GROUPS[g])}</th><td></td><td class="n">${fmt(v.dir + v.ind, 1)}${v.plan ? `<span class="pl"> + ${fmt(v.plan, 1)}</span>` : ''}</td></tr>
       ${det[g].map(r => `<tr class="${r.sec ? 'sec2' : ''}${r.kind !== 'done' ? ' plan' : ''}"><td>${esc(exDef(r.id).name)} <span class="xs muted">· ${r.sec ? 'half' : 'direct'}</span></td><td class="dy">${esc(kindLab(r))}</td><td class="n">${r.sets}</td><td class="n">${fmt(r.credit, 1)}</td></tr>`).join('')}</tbody>`; }).join('')}
-    </table></div></section></section>` });
+    </table></div></section>` });
   return h + arrange('strength', cards);
 }
 
@@ -687,17 +687,17 @@ function energyCard() {
   const tile = (label, v, unit, sub) => `<div class="rt" data-live="${esc(label)}"><span>${esc(label)}</span>${v == null ? '<b class="nil">–</b>' : `<b>${v}${unit ? `<small>${esc(unit)}</small>` : ''}</b>`}${sub ? `<em>${sub}</em>` : ''}</div>`;
   return `<section class="card rcard"><div class="card-h"><h2>Energy</h2><span class="eyebrow">${exD && STATE.d[exD]?.exp != null ? 'MacroFactor' : 'Orbit estimate'}</span></div><div class="rtiles e4">
     ${tile('Trend weight', twD ? fmt(dayVal(twD, 'tw'), 1) : null, 'kg', twD && twD !== t ? esc(fmtD(twD)) : '')}
-    ${tile('Rate', wr ? (wr.wk >= 0 ? '+' : '−') + fmt(Math.abs(wr.wk), 2) : null, 'kg/wk', wr ? `${wr.pct >= 0 ? '+' : '−'}${fmt(Math.abs(wr.pct), 2)}% a week` : '')}
+    ${tile('Rate', wr ? fmtSg(wr.wk, 2) : null, 'kg/wk', wr ? `${fmtSg(wr.pct, 2)}% a week` : '')}
     ${tile('Expenditure', ex != null ? fmt(ex, 0) : null, 'kcal', '')}
-    ${tile('Intake, 7 days', ik != null ? fmt(ik, 0) : null, 'kcal', ik != null && ex != null ? `${ik - ex >= 0 ? '+' : '−'}${fmt(Math.abs(ik - ex), 0)} vs expenditure` : '')}</div></section>`;
+    ${tile('Intake, 7 days', ik != null ? fmt(ik, 0) : null, 'kcal', ik != null && ex != null ? `${fmtSg(ik - ex, 0)} vs expenditure` : '')}</div></section>`;
 }
 /* Healthspan: the Body card, its screen, orb and bars live in hspan.js (v1.107). */
 function recAfterCard() { // v1.81: also its own screen, from Recovery detail
   const raAll = recoveryAfter(), ra = raAll.filter(r => r.n >= 2).sort((a, b) => b.avg - a.avg), nAlc = sum(raAll.map(r => r.alc));
   const alcAvg = nAlc ? sum(raAll.map(r => r.alc * (r.alcAvg || 0))) / nAlc : null; // any session, then a drink: for comparison
   if (ra.length < 2) return '';
-  return `<section class="card"><div class="card-h">${iH2('Recovery the morning after', 'recafter', 'Average next-day WHOOP recovery after each session type. Small samples move a lot; read it as a hint.', ...(nAlc ? ['Mornings after alcohol are left out and shown on their own.'] : []))}<span class="eyebrow">all time</span></div>
-    <ul class="hbars">${ra.map(r => `<li><span class="lab">${esc(r.k)}</span><span class="trk"><span class="fill" style="width:${Math.max(2, r.avg)}%;background:var(--${recTone(r.avg)})"></span></span><span class="v">${fmt(r.avg, 0)}% <span class="muted">${r.n}×</span></span></li>`).join('')}${nAlc >= 2 ? `<li class="alcrow"><span class="lab">After alcohol</span><span class="trk"><span class="fill" style="width:${Math.max(2, alcAvg)}%;background:var(--${recTone(alcAvg)})"></span></span><span class="v">${fmt(alcAvg, 0)}% <span class="muted">${nAlc}×</span></span></li>` : ''}</ul></section>`;
+  return `<section class="card"><div class="card-h">${iH2('Recovery the morning after', 'recafter', 'Average next-day recovery after each session type. Small samples move a lot; read it as a hint.', ...(nAlc ? ['Mornings after alcohol are left out and shown on their own.'] : []))}<span class="eyebrow">all time</span></div>
+    <ul class="hbars">${ra.map(r => `<li><span class="lab">${esc(r.k)}</span><span class="trk"><span class="fill" style="width:${Math.max(2, r.avg)}%;background:var(--${recTone(r.avg)})"></span></span><span class="v">${fmt(r.avg, 0)}% <span class="muted">${r.n}×</span></span></li>`).join('')}${nAlc >= 2 ? `<li class="aftalc"><span class="lab">After alcohol</span><span class="trk"><span class="fill" style="width:${Math.max(2, alcAvg)}%;background:var(--${recTone(alcAvg)})"></span></span><span class="v">${fmt(alcAvg, 0)}% <span class="muted">${nAlc}×</span></span></li>` : ''}</ul></section>`;
 }
 function vBody() {
   let h = '';
@@ -710,10 +710,10 @@ function vBody() {
     const c = (v, d = 0, u = '') => v == null ? '<span class="muted">–</span>' : fmt(v, d) + u;
     const cols = ui.reo?.tab === 'body' ? ui.reo.cols : wkCols(), m = '<span class="muted">–</span>';
     const cell = { sessions: r => r.sessions || m, sets: r => r.sets || m, cardio: r => r.cardio ? r.cardio + ' min' : m, rec: r => r.rec != null ? `<span style="color:var(--${recTone(r.rec)}-ink)">${fmt(r.rec, 0)}%</span>` : m,
-      hrv: r => c(r.hrv, 0), slp: r => r.slp != null ? fmt(r.slp / 60, 1) + ' h' : m, kcal: r => c(r.kcal, 0), p: r => c(r.p, 0, ' g'), dtw: r => r.dtw != null ? (r.dtw >= 0 ? '+' : '−') + fmt(Math.abs(r.dtw), 2) : m };
-    cards.push({ k: 'weekly', t: 'Weekly summary', h: `<section class="sec"><div class="sec-h"><span class="eyebrow">Weekly summary</span><span class="xs muted">weeks start Monday</span></div><section class="card"><div class="tblwrap fade"><table class="tbl wk"><thead><tr><th>Week</th>${cols.map(k => `<th class="n">${esc(WKCOLS[k])}</th>`).join('')}</tr></thead><tbody>
+      hrv: r => c(r.hrv, 0), slp: r => r.slp != null ? hm(r.slp) : m, kcal: r => c(r.kcal, 0), p: r => c(r.p, 0, ' g'), dtw: r => r.dtw != null ? fmtSg(r.dtw, 2) : m };
+    cards.push({ k: 'weekly', t: 'Weekly summary', h: `<section class="card"><div class="card-h">${iH2('Weekly summary', 'weekly', 'Weeks start on Monday. Numbers are daily averages; sessions, sets and cardio are totals.', 'Weight Δ is the change in trend weight.')}</div><div class="tblwrap fade"><table class="tbl wk"><thead><tr><th>Week</th>${cols.map(k => `<th class="n">${esc(WKCOLS[k])}</th>`).join('')}</tr></thead><tbody>
       ${wrows.map(r => `<tr><td>${esc(fmtDate(r.ws))}${r.cur ? ' <span class="xs muted">so far</span>' : ''}</td>${cols.map(k => `<td class="n">${cell[k](r)}</td>`).join('')}</tr>`).join('')}
-      </tbody></table></div><div class="btnrow" style="justify-content:space-between"><span class="xs muted">Daily averages; sessions, sets and cardio are totals. Weight Δ is the trend weight change.</span><button class="link" data-act="weeksall">${ui.weeksAll ? 'Show 8 weeks' : 'Show 26 weeks'}</button></div></section></section>` });
+      </tbody></table></div><div class="btnrow"><button class="link" data-act="weeksall">${ui.weeksAll ? 'Show 8 weeks' : 'Show 26 weeks'}</button></div></section>` });
   }
   return h + arrange('body', cards);
 }
@@ -760,7 +760,7 @@ function vPlan() {
   h += `<div class="dlist" data-list="sess">`;
   o.forEach(sid => {
     const sd = sessDef(sid), open = ui.openSess.has(sid), nSets = sum(sd.items.map(i => i.sets));
-    const meta = sd.rest ? 'Rest slot' : `${esc(sd.focus || '')}${sd.focus ? ' · ' : ''}${sd.items.length} exercises · ${nSets} sets`;
+    const meta = sd.rest ? 'Rest slot' : `${esc(sd.focus || '')}${sd.focus ? ' · ' : ''}${plur(sd.items.length, 'exercise')} · ${plur(nSets, 'set')}`;
     h += `<section class="card sess ${open ? 'open' : ''} ${sd.rest ? 'flat' : ''}" data-dragitem data-id="${sid}">
       <div class="sess-h"><span class="grip" data-grip="sess" aria-label="Drag to reorder ${esc(sd.name)}" role="button" tabindex="-1">${ICON.grip}</span>
         <button class="sess-t" data-act="togglesess" data-id="${sid}" aria-expanded="${open}"><span><b>${esc(sd.name)}</b><small>${meta}</small></span><span class="chev">${ICON.down}</span></button></div>`;
@@ -786,7 +786,7 @@ function vPlan() {
   h += `<section class="sec"><div class="sec-h"><span class="eyebrow">Exercises</span><button class="link" data-act="newex">+ Exercise</button></div><section class="card">
     <div class="srch">${ICON.search}<input class="in left" id="exq" type="text" inputmode="search" enterkeyhint="search" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Search by name or muscle" aria-label="Search exercises" value="${esc(q)}"><button class="srch-x" id="exqx" data-act="exqclear" aria-label="Clear search" ${q ? '' : 'hidden'}>${ICON.x}</button></div>
     <ul class="rows exlist" id="exlist">
-    ${exs.map(([id, x]) => { const hide = ui.editEx !== id && !exMatch(exHay(x), q) ? ' hidden' : '', hay = ` data-q="${esc(exHay(x))}"`; return ui.editEx === id ? `<li style="display:block" data-edit="1"${hay}>${exEditor(id, x)}</li>` : `<li class="exrow" data-act="editex" data-id="${id}"${hay}${hide}><span>${esc(x.name)}</span><button class="link" data-act="editex" data-id="${id}">Edit</button><span class="sub">${esc(GROUPS[x.g] || '')} · ${esc(UNITS[x.u]?.label || x.u)} · ${x.lo}–${x.hi} reps${x.base && x.base.r ? ` · max ${esc(fmtSet(id, x.base))}` : ''}</span></li>`; }).join('')}
+    ${exs.map(([id, x]) => { const hide = ui.editEx !== id && !exMatch(exHay(x), q) ? ' hidden' : '', hay = ` data-q="${esc(exHay(x))}"`; return ui.editEx === id ? `<li style="display:block" data-edit="1"${hay}>${exEditor(id, x)}</li>` : `<li class="exrow" data-act="editex" data-id="${id}"${hay}${hide}><span>${esc(x.name)}</span><button class="rowgo" data-act="editex" data-id="${id}" aria-label="Edit ${esc(x.name)}">${CHEV6}</button><span class="sub">${esc(GROUPS[x.g] || '')} · ${esc(UNITS[x.u]?.label || x.u)} · ${x.lo}–${x.hi} reps${x.base && x.base.r ? ` · max ${esc(fmtSet(id, x.base))}` : ''}</span></li>`; }).join('')}
   </ul><p class="xs muted" id="exnone" ${shown ? 'hidden' : ''}>No exercises match.</p></section></section>`;
 
   }
@@ -796,9 +796,9 @@ function vPlan() {
     <label class="fl">Cardio after lifting<select class="in" id="st_cn" data-in="cname">${cardioTypes().map(n => `<option value="${n}" ${n === S().cardio.name ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
     <label class="fl">Cardio minutes<input class="in" id="st_cm" inputmode="numeric" data-in="cmindef" value="${S().cardio.min}"></label>
     <label class="fl">Plate weight (kg)<input class="in" id="st_pk" inputmode="decimal" data-in="platekg" value="${S().plateKg}"></label>
-    <label class="fl">Protein target (g)<input class="in" id="st_pt" inputmode="numeric" data-in="proteint" value="${S().proteinT ?? ''}" placeholder="from MacroFactor"></label>
+    <label class="fl">Protein target (g)<input class="in" id="st_pt" inputmode="numeric" data-in="proteint" value="${S().proteinT ?? ''}" placeholder="Auto"></label>
     <label class="fl">Rest timer<select class="in" id="st_rt" data-in="resttimer">${[['sound', 'On, with sound'], ['quiet', 'On, silent'], ['off', 'Off']].map(([v, l]) => `<option value="${v}" ${(S().restT || 'sound') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
-    <label class="fl">Suggested weight and reps<select class="in" id="st_sg" data-in="suggest"><option value="1" ${S().suggest !== false ? 'selected' : ''}>On</option><option value="0" ${S().suggest === false ? 'selected' : ''}>Off</option></select></label>
+    <label class="fl">Suggested Aims<select class="in" id="st_sg" data-in="suggest"><option value="1" ${S().suggest !== false ? 'selected' : ''}>On</option><option value="0" ${S().suggest === false ? 'selected' : ''}>Off</option></select></label>
   </div><p class="xs muted">Plate weight converts plate machines to kg for tonnage.</p>
   <p class="xs muted">Aims follow Targets above. Change a lift's weight step, reps in reserve or rest time under Exercises. The rest timer starts when you log a set.</p></section></section>`;
   }
@@ -816,8 +816,8 @@ function progressionCard() {
     <div class="btnrow" style="justify-content:space-between"><span class="xs muted">Overload gain a week</span><div class="seg" role="group" aria-label="Weekly gain">${rates.map(([r, l]) => `<button class="${Math.abs(rate - r) < 1e-9 ? 'on' : ''}" aria-pressed="${!!(Math.abs(rate - r) < 1e-9)}" data-act="prograte" data-v="${r}">${l}</button>`).join('')}</div></div>
     ${grow && cutCheck() ? (() => { const c = cutCheck(); return `<p class="small warnnote">Your trend weight is falling about ${fmt(Math.abs(c.wk), 2)} kg a week (${fmt(Math.abs(c.pct), 1)}%). In a deficit like that strength usually holds but gains slow down (Murphy &amp; Koehler, 2022), so Overload at +${fmt(rate * 100, 2)}%/wk may outrun you. Maintenance, or the 0.25% rate, fits better until the cut ends.</p>`; })() : ''}
     <label class="fl">Lift<select class="in" id="proglift" data-in="proglift">${exOpts(ids, pick)}</select></label>
-    ${plan ? `<div class="tblwrap"><table class="tbl goal"><thead><tr><th>Week</th><th class="n ${grow ? '' : 'act'}">Maintenance</th><th class="n ${grow ? 'act' : ''}">Overload</th><th class="n">Gain</th></tr></thead><tbody>
-      ${plan.map(p => `<tr><td>Week ${p.k}</td><td class="n ${grow ? '' : 'act'}">${hold ? esc(suggestTxt(pick, hold)) : '–'}</td><td class="n ${grow ? 'act' : ''}">${esc(suggestTxt(pick, p))}</td><td class="n">+${(p.g * 100).toFixed(1)}%</td></tr>`).join('')}
+    ${plan ? `<div class="tblwrap"><table class="tbl goal"><thead><tr><th>Week</th><th class="n ${grow ? '' : 'live'}">Maintenance</th><th class="n ${grow ? 'live' : ''}">Overload</th><th class="n">Gain</th></tr></thead><tbody>
+      ${plan.map(p => `<tr><td>Week ${p.k}</td><td class="n ${grow ? '' : 'live'}">${hold ? esc(suggestTxt(pick, hold)) : '–'}</td><td class="n ${grow ? 'live' : ''}">${esc(suggestTxt(pick, p))}</td><td class="n">+${(p.g * 100).toFixed(1)}%</td></tr>`).join('')}
     </tbody></table></div>` : ''}
     <p class="xs muted">Both aim ${rir ? `for ${rir} rep${rir === 1 ? '' : 's'} in reserve` : 'to failure'} and update from your logged sets. Overload adds reps before load.</p></section></section>`;
 }
@@ -851,7 +851,7 @@ function exEditor(id, x) {
 /* ---------- Data ---------- */
 function vData() {
   const im = S().imports || {};
-  const last = k => im[k] ? `Last import ${new Date(im[k].at).toLocaleDateString('en-AU', { day: 'numeric', month: 'short' })} · ${im[k].n} days · ${esc(im[k].range)}` : 'Not imported yet';
+  const last = k => im[k] ? `Last import ${new Date(im[k].at).toLocaleDateString('en-AU', { day: 'numeric', month: 'short' })} · ${plur(im[k].n, 'day')} · ${esc(im[k].range)}` : 'Not imported yet';
   let h = '';
   if (window.GH_SYNC) h += GH.card() + Helper.card() + Push.card() + Helper.traffic() + Helper.explain(); else h += `<section class="card"><div class="card-h"><h2>Where your data lives</h2><span id="sync2">${Cloud.ready ? pill('good', 'Synced') : pill('', 'This browser')}</span></div><p class="small dim">${Cloud.ready ? 'Saved to your private storage for this app on claude.ai, so it follows you between phone and desktop. A copy is also kept in this browser.' : 'Saving in this browser only. Cloud sync starts when the app is opened from claude.ai while signed in.'}</p></section>`;
   const impBox = src => { const p = ui.imp[src]; if (!p) return '';

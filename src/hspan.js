@@ -151,7 +151,7 @@ function hsNextMile() { // v1.133: with no birth date the orb shows years younge
 }
 function healthspanCard() {
   const k = hsWeek(0);
-  if (!k) return `<section class="card"><div class="card-h"><h2>Healthspan</h2><span class="eyebrow">calibrating</span></div><p class="small dim">Needs 21 WHOOP recoveries in the last 31 days.</p>${hsVo2In()}</section>`;
+  if (!k) return `<section class="card"><div class="card-h"><h2>Healthspan</h2><span class="eyebrow">calibrating</span></div><p class="small dim">Needs 21 recoveries in the last 31 days.</p>${hsVo2In()}</section>`;
   return `<section class="card hscard" data-act="nav" data-s="healthspan" role="button" aria-label="Open Healthspan"><div class="card-h"><h2>Healthspan${tChev}</h2></div>
     <div class="hshero">${k.age != null ? `<div class="hsst"><b style="color:${k.yCol}">${k.yrsTxt}</b><span>${k.yrsLab}</span></div>` : hsNextMile()}
       ${hsOrb('sm', k.tone, k.age != null ? `<b>${k.age}</b><span>Orbit Age</span>` : `<b>${k.yrsTxt}</b><span>${k.yrsLab}</span>`, '', k.w.pace)}
@@ -226,7 +226,7 @@ function hsTrends(k) {
 }
 function vHealthspan() {
   const k = hsWeek(ui.hsOff);
-  if (!k) return `<section class="card"><div class="card-h"><h2>Healthspan</h2><span class="eyebrow">calibrating</span></div><p class="small dim">Needs 21 WHOOP recoveries in the last 31 days.</p>${hsVo2In()}</section>`;
+  if (!k) return `<section class="card"><div class="card-h"><h2>Healthspan</h2><span class="eyebrow">calibrating</span></div><p class="small dim">Needs 21 recoveries in the last 31 days.</p>${hsVo2In()}</section>`;
   const { w, n, o } = k, flags = hsFlags(w.x6), open = ui.hsOpen || (ui.hsOpen = new Set());
   const v2 = hsVo2(), lastV = v2[v2.length - 1], stale = !lastV || lastV.d < addDays(today(), -6), dob = S().dob;
   const pp = Math.max(0, Math.min(100, (w.pace + 1) / 4 * 100));

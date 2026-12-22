@@ -36,8 +36,8 @@ function vFriend() { // History → his name: grouped by his roster cycles, rows
     const key = w.d + '|' + w.n, on = ui.frOpen === key, ex = Array.isArray(w.ex) ? w.ex : [], c = Array.isArray(w.c) ? w.c : [], sets = sum(ex.map(e => (e.s || []).length));
     const cardio = c.map(x => `${x.n}${x.min ? ` ${fmt(x.min, 0)} min` : ''}${x.km ? ` ${fmt(x.km, 2)} km` : ''}`);
     const meta = [w.y?.l || '', sets ? `${sets} set${sets === 1 ? '' : 's'}` : '', w.min ? fmtDur(w.min * 60) : '', ...cardio].filter(Boolean).join(' · ');
-    h += `<button class="hrow" data-act="friendopen" data-k="${esc(key)}" aria-expanded="${on}"><span class="hdate"><b>${esc(w.d.slice(8))}</b><small>${esc(fmtDow(w.d))}</small></span><span class="hmain"><b>${esc(w.n)}</b><small>${esc(meta)}</small></span><span></span></button>`;
-    if (on) h += `<section class="card flat">${ex.length ? `<ul class="exlist ro">${ex.map(e => `<li><span>${esc(e.n)}</span><span class="rx">${(e.s || []).map((x, i) => `<span class="rs"><i>${i + 1}</i><span>${esc(friendSet(x, e))}</span></span>`).join('')}</span></li>`).join('')}</ul>` : ''}${cardio.length ? `<p class="small dim">${esc(cardio.join(' · '))}</p>` : ''}</section>`;
+    h += `<button class="hrow fr" data-act="friendopen" data-k="${esc(key)}" aria-expanded="${on}"><span class="hdate"><b>${esc(w.d.slice(8))}</b><small>${esc(fmtDow(w.d))}</small></span><span class="hmain"><b>${esc(w.n)}</b><small>${esc(meta)}</small></span><span class="chev">${ICON.down}</span></button>`;
+    if (on) h += `<section class="frbody">${ex.length ? `<ul class="exlist ro">${ex.map(e => `<li><span>${esc(e.n)}</span><span class="rx">${(e.s || []).map((x, i) => `<span class="rs"><i>${i + 1}</i><span>${esc(friendSet(x, e))}</span></span>`).join('')}</span></li>`).join('')}</ul>` : ''}${cardio.length ? `<p class="small dim">${esc(cardio.join(' · '))}</p>` : ''}</section>`;
   }
   if (wk) h += '</div>';
   if (all.length > 30) h += `<button class="link" data-act="friendall" style="align-self:flex-start">${ui.frAll ? 'Show the last 30' : `Show all ${all.length}`}</button>`;

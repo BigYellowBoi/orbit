@@ -76,6 +76,16 @@ ok(r2[d0] && r2[d0].hrv === Math.round(80 * P.hrvK * 10) / 10 && r2[d0].rec < x.
 const before = Object.keys(days).filter(d => d < from);
 ok(before.every(d => !f[d]), 'days before the switch are never filled');
 
+{ // v1.145: one night without the watch must not blank the need, sleep score and Recovery of every day after it
+  const dd = i => new Date(Date.parse(from + 'T00:00:00Z') + i * 864e5).toISOString().slice(0, 10), D = {};
+  for (let i = -40; i < 8; i++) D[dd(i)] = i < 0 ? { ...days[dd(-1)], hrv: 110 + (i % 3) } : { g: G.gmap(raw(dd(i))) };
+  const n = D[dd(3)].g; for (const k of ['slp', 'deep', 'rem', 'lt', 'aw', 'on', 'off', 'bed', 'hrv', 'shr']) delete n[k];
+  let q = G.gfill(D); ok(q[dd(3)].rec == null && q[dd(3)].str != null, 'no sleep that night: no Recovery, Strain still there');
+  ok([4, 5, 6, 7].every(i => q[dd(i)].sn > 0 && q[dd(i)].sp > 0 && q[dd(i)].rec > 0), 'the days after it are scored again');
+  ok(q[dd(4)].sd === 0, 'the missed night leaves no debt');
+  delete D[dd(3)]; q = G.gfill(D); ok(q[dd(4)].rec > 0 && q[dd(4)].sns > 0, 'the same with no Garmin file at all that day; strain need from the week before');
+}
+
 /* ---------- real-data replay ---------- */
 const root = process.argv[2];
 if (root) {
