@@ -11,7 +11,7 @@ const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const core = fs.readFileSync(path.join(root, 'src/core.js'), 'utf8');
 const engineSrc = fs.readFileSync(path.join(root, 'src/engine.js'), 'utf8');
 const EXPOSE = `globalThis.E = { STATE, S, streak: typeof streak !== 'undefined' ? streak : null, today, addDays, diffDays, sessionFor, upcoming, lastFor, bestBefore, bestSet, records, hasHistory, hasRef,
-  liftSeries, maintenance, strengthRef, suggest, setAim, cutCheck, progression, prsIn, setScore, e1rm, exRir, exStep, derived, xpRun: typeof xpRun !== "undefined" ? xpRun : null, XP: typeof XP !== "undefined" ? XP : null, partialFlags: typeof partialFlags !== "undefined" ? partialFlags : null, warmup: typeof warmup !== "undefined" ? warmup : null, rowAim: typeof rowAim !== "undefined" ? rowAim : null, doneSets, planWeekly, wStats, fmtSet, dayVal, scoreTxt, newWorkout, restRecord, sessDef, exDef, ordModel: typeof ordModel !== "undefined" ? ordModel : null, ordFactor: typeof ordFactor !== "undefined" ? ordFactor : null, overlap: typeof overlap !== "undefined" ? overlap : null, ctxLog: typeof ctxLog !== "undefined" ? ctxLog : null, usualCtx: typeof usualCtx !== "undefined" ? usualCtx : null, aimIn: typeof aimIn !== "undefined" ? aimIn : null, refScore, exRir, snapBase: typeof snapBase !== "undefined" ? snapBase : null, baseCtx: typeof baseCtx !== "undefined" ? baseCtx : null, moveEx: typeof moveEx !== "undefined" ? moveEx : null, injPlan: typeof injPlan !== "undefined" ? injPlan : null, injLvl: typeof injLvl !== "undefined" ? injLvl : null, injSwaps: typeof injSwaps !== "undefined" ? injSwaps : null, lixEx, movedIdx: typeof movedIdx !== "undefined" ? movedIdx : null,
+  liftSeries, maintenance, strengthRef, suggest, setAim, cutCheck, progression, prsIn, setScore, e1rm, exRir, exStep, derived, xpRun: typeof xpRun !== "undefined" ? xpRun : null, XP: typeof XP !== "undefined" ? XP : null, partialFlags: typeof partialFlags !== "undefined" ? partialFlags : null, setPartial: typeof setPartial !== "undefined" ? setPartial : null, warmup: typeof warmup !== "undefined" ? warmup : null, rowAim: typeof rowAim !== "undefined" ? rowAim : null, doneSets, planWeekly, wStats, fmtSet, dayVal, scoreTxt, newWorkout, restRecord, sessDef, exDef, ordModel: typeof ordModel !== "undefined" ? ordModel : null, ordFactor: typeof ordFactor !== "undefined" ? ordFactor : null, overlap: typeof overlap !== "undefined" ? overlap : null, ctxLog: typeof ctxLog !== "undefined" ? ctxLog : null, usualCtx: typeof usualCtx !== "undefined" ? usualCtx : null, aimIn: typeof aimIn !== "undefined" ? aimIn : null, refScore, exRir, snapBase: typeof snapBase !== "undefined" ? snapBase : null, baseCtx: typeof baseCtx !== "undefined" ? baseCtx : null, moveEx: typeof moveEx !== "undefined" ? moveEx : null, injPlan: typeof injPlan !== "undefined" ? injPlan : null, injLvl: typeof injLvl !== "undefined" ? injLvl : null, injSwaps: typeof injSwaps !== "undefined" ? injSwaps : null, lixEx, movedIdx: typeof movedIdx !== "undefined" ? movedIdx : null,
   volWeek: typeof volWeek !== 'undefined' ? volWeek : null, isFin: typeof isFin !== 'undefined' ? isFin : null, allFilled: typeof allFilled !== 'undefined' ? allFilled : null, FIN_FROM: typeof FIN_FROM !== 'undefined' ? FIN_FROM : null, weekStart, inRangeCount: typeof inRangeCount !== 'undefined' ? inRangeCount : null, healthRange: typeof healthRange !== 'undefined' ? healthRange : null, whoopCardio: typeof whoopCardio !== 'undefined' ? whoopCardio : null, autoCardio: typeof autoCardio !== 'undefined' ? autoCardio : null,
   bump: () => { STATE.v++; } };`;
 
@@ -267,7 +267,16 @@ if (load().streak) {
   E.STATE.d = sim(30, 2500, 3000, { kcal: { [-3]: 1500, [-5]: 1000 } }); E.S().partial = { [A(-5)]: false }; E.bump();
   const pf = E.partialFlags();
   ok(pf.length === 2 && pf[0].d === A(-3) && !pf[0].part && pf[0].ans == null && pf[1].ans === false && !pf[1].part, `flags days under 70%, newest first, with answers (${pf.map(x => x.d.slice(5) + ':' + Math.round(x.pct * 100)).join(', ')})`);
-  E.S().partial = {};
+  // v1.146: an answer stands only for the calories it was given on (late syncs)
+  E.S().partial = {}; E.setPartial(A(-3), true); E.bump();
+  const ans = () => E.partialFlags().find(x => x.d === A(-3))?.ans, blankExp = E.derived().exp[t];
+  ok(ans() === true, 'an answer is kept');
+  E.STATE.d[A(-3)].kcal = 1530; E.bump(); ok(ans() === true, 'a 2% change keeps the answer');
+  E.STATE.d[A(-3)].kcal = 1350; E.bump(); ok(ans() === null, 'still low but different calories: asked again');
+  E.STATE.d[A(-3)].kcal = 2500; E.bump();
+  ok(ans() === undefined && E.derived().exp[t] !== blankExp, 'caught up: not flagged, and the day counts again');
+  E.STATE.d[A(-3)].kcal = 1500; E.setPartial(A(-3), false); E.setPartial(A(-3), false); ok(!(A(-3) in E.S().partial) && !(A(-3) in E.S().partialK), 'tapping the answer again clears it');
+  E.S().partial = {}; E.S().partialK = {};
   // MacroFactor's numbers win and the model carries on from them
   D = sim(120, 2500, 3000); for (let i = -120; i <= -30; i++) D[A(i)].exp = 2900;
   E.STATE.d = D; E.bump();

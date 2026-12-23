@@ -1135,7 +1135,7 @@ function emptyData() { return { settings: defaultSettings(), w: {}, d: {}, v: 0 
 /* ============================================================
    STATE
    ============================================================ */
-const APP_VERSION = '1.145'; // from VERSION, filled in by tools/build.sh
+const APP_VERSION = '1.146'; // from VERSION, filled in by tools/build.sh
 const verNum = v => String(v).split('.').map(Number); // compare 1.10 > 1.9 properly
 const newerVer = (a, b) => { const x = verNum(a), y = verNum(b); for (let i = 0; i < Math.max(x.length, y.length); i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
 const STATE = emptyData();
@@ -2032,12 +2032,28 @@ function xpRun(D, t0, P = XP, marks = {}) {
   }
   return { tw, exp };
 }
+/* His answers that still stand (v1.146). S().partialK[date] is the day's calories when he answered; once they move by more
+   than PART_TOL (a late sync, a fixed entry) the answer was about other numbers, so it's dropped and the day is judged
+   afresh. Answers from before v1.146 have no calories stored and stand as they are. */
+const PART_TOL = 0.05, PART_ASK = 12;
+function partialMarks() {
+  const m = S().partial || {}, k = S().partialK || {}, out = {};
+  for (const d in m) { const was = k[d], now = STATE.d[d]?.kcal; if (!(was > 0 && now > 0 && Math.abs(now - was) > was * PART_TOL)) out[d] = m[d]; }
+  return out;
+}
+function setPartial(d, v) { // the answer already standing, tapped again, clears it
+  const m = S().partial = S().partial || {}, k = S().partialK = S().partialK || {}, had = partialMarks()[d];
+  if (had === v) { delete m[d]; delete k[d]; return; }
+  m[d] = v; if (STATE.d[d]?.kcal > 0) k[d] = STATE.d[d].kcal; else delete k[d];
+}
 /* Days that may be partly logged, newest first: under XP.flag of the days before, with his answer if he gave one and
-   whether the model treats it as partly logged right now. Today is left out (it's still being logged). */
+   whether the model treats it as partly logged right now. Today is left out (it's still being logged), and so is an
+   unanswered yesterday until noon: the last of its food often syncs only the next morning (v1.146). */
 function partialFlags(days = 21) {
-  const out = [], t = today(), m = S().partial || {};
+  const out = [], t = today(), m = partialMarks(), early = new Date().getHours() < PART_ASK;
   for (let i = 1; i <= days; i++) {
     const d = addDays(t, -i), pct = weekPct(STATE.d, d); if (pct == null || pct >= XP.flag) continue;
+    if (i === 1 && early && m[d] == null) continue;
     out.push({ d, kcal: STATE.d[d].kcal, pct, ans: m[d] ?? null, part: m[d] ?? pct < XP.part });
   }
   return out;
@@ -2045,7 +2061,7 @@ function partialFlags(days = 21) {
 let DER = { key: null };
 function derived() {
   const key = STATE.v + ':' + Object.keys(STATE.d).length + ':' + today(); if (DER.key === key) return DER; // today: a new day extends the trend
-  return DER = { key, ...xpRun(STATE.d, today(), XP, S().partial || {}) };
+  return DER = { key, ...xpRun(STATE.d, today(), XP, partialMarks()) };
 }
 function avgOver(k, end, days, excludeEnd) {
   const v = []; for (let i = excludeEnd ? 1 : 0; i < days + (excludeEnd ? 1 : 0); i++) { const x = dayVal(addDays(end, -i), k); if (x != null) v.push(x); }
@@ -3681,15 +3697,17 @@ function freshHTML() { // how current each source is, so lagging data is obvious
   return `<div class="chips one" aria-label="Latest data from each source">${gEnd ? one('Garmin', latestWith('g')) : one('WHOOP', wd)}${one('MacroFactor', md)}${hd ? one('Apple Health', hd) : ''}</div>`;
 }
 /* Partly logged days (v1.35): MacroFactor's prompt, here. Shown while any flagged day in the last 3 weeks is unanswered;
-   answered ones stay listed with their answer so a slip can be undone. */
+   answered ones stay listed with their answer so a slip can be undone. v1.146: it stays after the last answer until Done or
+   leaving Body, and Energy's Partly logged days button reopens it. */
 function partialCard() {
-  const f = partialFlags(); if (!f.some(x => x.ans == null)) return '';
+  const f = partialFlags(), left = f.some(x => x.ans == null); if (!f.length || (!left && !ui.partOpen)) return '';
   return `<section class="card"><div class="card-h"><h2>Partly logged?</h2><span class="eyebrow">expenditure</span></div>
-    <ul class="rows partq">${f.map(x => `<li><span>${esc(fmtDow(x.d))} ${esc(fmtDate(x.d))}</span><div class="seg" role="group" aria-label="${esc(fmtDate(x.d))}">${[['1', 'Partly'], ['0', 'Complete']].map(([v, l]) => `<button class="${x.ans === (v === '1') ? 'on' : ''}" aria-pressed="${!!(x.ans === (v === '1'))}" data-act="partial" data-date="${x.d}" data-v="${v}">${l}</button>`).join('')}</div><span class="sub">${fmt(x.kcal, 0)} kcal, ${fmt(x.pct * 100, 0)}% of the days before${x.ans == null ? ` · treated as ${x.part ? 'partly logged' : 'complete'}` : ''}</span></li>`).join('')}</ul></section>`;
+    <ul class="rows partq">${f.map(x => `<li><span>${esc(fmtDow(x.d))} ${esc(fmtDate(x.d))}</span><div class="seg" role="group" aria-label="${esc(fmtDate(x.d))}">${[['1', 'Partly'], ['0', 'Complete']].map(([v, l]) => `<button class="${x.ans === (v === '1') ? 'on' : ''}" aria-pressed="${!!(x.ans === (v === '1'))}" data-act="partial" data-date="${x.d}" data-v="${v}">${l}</button>`).join('')}</div><span class="sub">${fmt(x.kcal, 0)} kcal, ${fmt(x.pct * 100, 0)}% of the days before${x.ans == null ? ` · treated as ${x.part ? 'partly logged' : 'complete'}` : ''}</span></li>`).join('')}</ul>${left ? '' : '<div class="btnrow"><button class="link" data-act="partdone">Done</button></div>'}</section>`;
 }
 /* Energy (v1.36): trend weight and its rate, expenditure, and the week's intake, in one place */
 function energyCard() {
   const t = today(), twD = latestWith('tw'), exD = latestWith('exp'); if (!twD && !exD) return '';
+  const pf = partialFlags();
   const wr = weightRate(), k7 = []; for (let i = 1; i <= 7; i++) { const v = dayVal(addDays(t, -i), 'kcal'); if (v > 0) k7.push(v); }
   const ex = exD ? dayVal(exD, 'exp') : null, ik = k7.length >= 4 ? mean(k7) : null;
   const tile = (label, v, unit, sub) => `<div class="rt" data-live="${esc(label)}"><span>${esc(label)}</span>${v == null ? '<b class="nil">–</b>' : `<b>${v}${unit ? `<small>${esc(unit)}</small>` : ''}</b>`}${sub ? `<em>${sub}</em>` : ''}</div>`;
@@ -3697,7 +3715,7 @@ function energyCard() {
     ${tile('Trend weight', twD ? fmt(dayVal(twD, 'tw'), 1) : null, 'kg', twD && twD !== t ? esc(fmtD(twD)) : '')}
     ${tile('Rate', wr ? fmtSg(wr.wk, 2) : null, 'kg/wk', wr ? `${fmtSg(wr.pct, 2)}% a week` : '')}
     ${tile('Expenditure', ex != null ? fmt(ex, 0) : null, 'kcal', '')}
-    ${tile('Intake, 7 days', ik != null ? fmt(ik, 0) : null, 'kcal', ik != null && ex != null ? `${fmtSg(ik - ex, 0)} vs expenditure` : '')}</div></section>`;
+    ${tile('Intake, 7 days', ik != null ? fmt(ik, 0) : null, 'kcal', ik != null && ex != null ? `${fmtSg(ik - ex, 0)} vs expenditure` : '')}</div>${pf.length && !ui.partOpen && pf.every(x => x.ans != null) ? '<div class="btnrow"><button class="link" data-act="partedit">Partly logged days</button></div>' : ''}</section>`;
 }
 /* Healthspan: the Body card, its screen, orb and bars live in hspan.js (v1.107). */
 function recAfterCard() { // v1.81: also its own screen, from Recovery detail
@@ -5008,6 +5026,7 @@ function go(tab) {
     scrollToY(b.y); requestAnimationFrame(() => { if (Math.abs(scrollY0() - b.y) > 1) scrollToY(b.y); }); return; }
   ui.dataBack = tab === 'data' && ui.tab !== 'data' && (NAV_SCREENS.includes(ui.tab) || ui.nav.length || (ui.tab === 'today' && !logOpen())) ? { tab: ui.tab, np: ui.np, dayOff: ui.dayOff || 0, nav: ui.nav, y: scrollY0(), logDate: ui.logDate } : null;
   if (NAV_SCREENS.includes(ui.tab)) { ui.winfo = null; ui.alcEdit = null; ui.exEnd = null; }
+  ui.partOpen = false;
   ui.nav = []; ui.np = null; // any tab (or the gear) clears the back stack
   const leaving = ui.tab === 'today' && tab !== 'today' && logOpen() ? { y: scrollY0(), editToday: ui.editToday, exNote: ui.exNote, exHist: ui.exHist, exMore: ui.exMore, pick: ui.pick, date: today() } : null;
   if (leaving) ui.logPlace = leaving;
@@ -5114,7 +5133,9 @@ const ACT = {
   hsnow: () => { ui.hsOff = 0; render(true); }, // tap the dates: back to this week
   hsweek: el => { ui.hsOff = Math.max(0, (ui.hsOff || 0) + +el.dataset.d); render(true); }, // 1 = a week further back
   hstrend: el => { navOpen('trend', { m: el.dataset.m, d: today() }); ui.per = '6M'; render(true); }, // WHOOP's View trend: six months
-  partial: el => { const d = el.dataset.date, v = el.dataset.v === '1', m = S().partial = S().partial || {}; if (m[d] === v) delete m[d]; else m[d] = v; saveSettings(); render(true); }, // tap the chosen answer again to clear it
+  partial: el => { setPartial(el.dataset.date, el.dataset.v === '1'); ui.partOpen = true; saveSettings(); render(true); }, // the card stays until Done, so a slip can be fixed there and then
+  partedit: () => { ui.partOpen = true; render(true); reveal('.partq'); },
+  partdone: () => { ui.partOpen = false; render(true); },
   restplan: () => { ui.restPlanOpen = !ui.restPlanOpen; ui.restPick = null; ui.restDraft = null; ui.restTo = null; ui.restRun = null; render(true); },
   restaddgo: () => { const v = $('#restadd')?.value || ui.restDraft, to = $('#restto')?.value || ui.restTo; ui.restDraft = null; ui.restTo = null; if (!v) return; if (to && to !== v) setRestRange(v, to, true); else setRest(v, true); },
   restrun: el => { const a = el.dataset.from, b = el.dataset.to, r = ui.restRun; ui.restRun = r && r.a <= b && r.b >= a ? null : { a, b }; render(true); }, // v1.141: open a range to take single days out of it

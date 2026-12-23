@@ -673,15 +673,17 @@ function freshHTML() { // how current each source is, so lagging data is obvious
   return `<div class="chips one" aria-label="Latest data from each source">${gEnd ? one('Garmin', latestWith('g')) : one('WHOOP', wd)}${one('MacroFactor', md)}${hd ? one('Apple Health', hd) : ''}</div>`;
 }
 /* Partly logged days (v1.35): MacroFactor's prompt, here. Shown while any flagged day in the last 3 weeks is unanswered;
-   answered ones stay listed with their answer so a slip can be undone. */
+   answered ones stay listed with their answer so a slip can be undone. v1.146: it stays after the last answer until Done or
+   leaving Body, and Energy's Partly logged days button reopens it. */
 function partialCard() {
-  const f = partialFlags(); if (!f.some(x => x.ans == null)) return '';
+  const f = partialFlags(), left = f.some(x => x.ans == null); if (!f.length || (!left && !ui.partOpen)) return '';
   return `<section class="card"><div class="card-h"><h2>Partly logged?</h2><span class="eyebrow">expenditure</span></div>
-    <ul class="rows partq">${f.map(x => `<li><span>${esc(fmtDow(x.d))} ${esc(fmtDate(x.d))}</span><div class="seg" role="group" aria-label="${esc(fmtDate(x.d))}">${[['1', 'Partly'], ['0', 'Complete']].map(([v, l]) => `<button class="${x.ans === (v === '1') ? 'on' : ''}" aria-pressed="${!!(x.ans === (v === '1'))}" data-act="partial" data-date="${x.d}" data-v="${v}">${l}</button>`).join('')}</div><span class="sub">${fmt(x.kcal, 0)} kcal, ${fmt(x.pct * 100, 0)}% of the days before${x.ans == null ? ` · treated as ${x.part ? 'partly logged' : 'complete'}` : ''}</span></li>`).join('')}</ul></section>`;
+    <ul class="rows partq">${f.map(x => `<li><span>${esc(fmtDow(x.d))} ${esc(fmtDate(x.d))}</span><div class="seg" role="group" aria-label="${esc(fmtDate(x.d))}">${[['1', 'Partly'], ['0', 'Complete']].map(([v, l]) => `<button class="${x.ans === (v === '1') ? 'on' : ''}" aria-pressed="${!!(x.ans === (v === '1'))}" data-act="partial" data-date="${x.d}" data-v="${v}">${l}</button>`).join('')}</div><span class="sub">${fmt(x.kcal, 0)} kcal, ${fmt(x.pct * 100, 0)}% of the days before${x.ans == null ? ` · treated as ${x.part ? 'partly logged' : 'complete'}` : ''}</span></li>`).join('')}</ul>${left ? '' : '<div class="btnrow"><button class="link" data-act="partdone">Done</button></div>'}</section>`;
 }
 /* Energy (v1.36): trend weight and its rate, expenditure, and the week's intake, in one place */
 function energyCard() {
   const t = today(), twD = latestWith('tw'), exD = latestWith('exp'); if (!twD && !exD) return '';
+  const pf = partialFlags();
   const wr = weightRate(), k7 = []; for (let i = 1; i <= 7; i++) { const v = dayVal(addDays(t, -i), 'kcal'); if (v > 0) k7.push(v); }
   const ex = exD ? dayVal(exD, 'exp') : null, ik = k7.length >= 4 ? mean(k7) : null;
   const tile = (label, v, unit, sub) => `<div class="rt" data-live="${esc(label)}"><span>${esc(label)}</span>${v == null ? '<b class="nil">–</b>' : `<b>${v}${unit ? `<small>${esc(unit)}</small>` : ''}</b>`}${sub ? `<em>${sub}</em>` : ''}</div>`;
@@ -689,7 +691,7 @@ function energyCard() {
     ${tile('Trend weight', twD ? fmt(dayVal(twD, 'tw'), 1) : null, 'kg', twD && twD !== t ? esc(fmtD(twD)) : '')}
     ${tile('Rate', wr ? fmtSg(wr.wk, 2) : null, 'kg/wk', wr ? `${fmtSg(wr.pct, 2)}% a week` : '')}
     ${tile('Expenditure', ex != null ? fmt(ex, 0) : null, 'kcal', '')}
-    ${tile('Intake, 7 days', ik != null ? fmt(ik, 0) : null, 'kcal', ik != null && ex != null ? `${fmtSg(ik - ex, 0)} vs expenditure` : '')}</div></section>`;
+    ${tile('Intake, 7 days', ik != null ? fmt(ik, 0) : null, 'kcal', ik != null && ex != null ? `${fmtSg(ik - ex, 0)} vs expenditure` : '')}</div>${pf.length && !ui.partOpen && pf.every(x => x.ans != null) ? '<div class="btnrow"><button class="link" data-act="partedit">Partly logged days</button></div>' : ''}</section>`;
 }
 /* Healthspan: the Body card, its screen, orb and bars live in hspan.js (v1.107). */
 function recAfterCard() { // v1.81: also its own screen, from Recovery detail

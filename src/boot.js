@@ -394,6 +394,7 @@ function go(tab) {
     scrollToY(b.y); requestAnimationFrame(() => { if (Math.abs(scrollY0() - b.y) > 1) scrollToY(b.y); }); return; }
   ui.dataBack = tab === 'data' && ui.tab !== 'data' && (NAV_SCREENS.includes(ui.tab) || ui.nav.length || (ui.tab === 'today' && !logOpen())) ? { tab: ui.tab, np: ui.np, dayOff: ui.dayOff || 0, nav: ui.nav, y: scrollY0(), logDate: ui.logDate } : null;
   if (NAV_SCREENS.includes(ui.tab)) { ui.winfo = null; ui.alcEdit = null; ui.exEnd = null; }
+  ui.partOpen = false;
   ui.nav = []; ui.np = null; // any tab (or the gear) clears the back stack
   const leaving = ui.tab === 'today' && tab !== 'today' && logOpen() ? { y: scrollY0(), editToday: ui.editToday, exNote: ui.exNote, exHist: ui.exHist, exMore: ui.exMore, pick: ui.pick, date: today() } : null;
   if (leaving) ui.logPlace = leaving;
@@ -500,7 +501,9 @@ const ACT = {
   hsnow: () => { ui.hsOff = 0; render(true); }, // tap the dates: back to this week
   hsweek: el => { ui.hsOff = Math.max(0, (ui.hsOff || 0) + +el.dataset.d); render(true); }, // 1 = a week further back
   hstrend: el => { navOpen('trend', { m: el.dataset.m, d: today() }); ui.per = '6M'; render(true); }, // WHOOP's View trend: six months
-  partial: el => { const d = el.dataset.date, v = el.dataset.v === '1', m = S().partial = S().partial || {}; if (m[d] === v) delete m[d]; else m[d] = v; saveSettings(); render(true); }, // tap the chosen answer again to clear it
+  partial: el => { setPartial(el.dataset.date, el.dataset.v === '1'); ui.partOpen = true; saveSettings(); render(true); }, // the card stays until Done, so a slip can be fixed there and then
+  partedit: () => { ui.partOpen = true; render(true); reveal('.partq'); },
+  partdone: () => { ui.partOpen = false; render(true); },
   restplan: () => { ui.restPlanOpen = !ui.restPlanOpen; ui.restPick = null; ui.restDraft = null; ui.restTo = null; ui.restRun = null; render(true); },
   restaddgo: () => { const v = $('#restadd')?.value || ui.restDraft, to = $('#restto')?.value || ui.restTo; ui.restDraft = null; ui.restTo = null; if (!v) return; if (to && to !== v) setRestRange(v, to, true); else setRest(v, true); },
   restrun: el => { const a = el.dataset.from, b = el.dataset.to, r = ui.restRun; ui.restRun = r && r.a <= b && r.b >= a ? null : { a, b }; render(true); }, // v1.141: open a range to take single days out of it

@@ -671,12 +671,28 @@ function xpRun(D, t0, P = XP, marks = {}) {
   }
   return { tw, exp };
 }
+/* His answers that still stand (v1.146). S().partialK[date] is the day's calories when he answered; once they move by more
+   than PART_TOL (a late sync, a fixed entry) the answer was about other numbers, so it's dropped and the day is judged
+   afresh. Answers from before v1.146 have no calories stored and stand as they are. */
+const PART_TOL = 0.05, PART_ASK = 12;
+function partialMarks() {
+  const m = S().partial || {}, k = S().partialK || {}, out = {};
+  for (const d in m) { const was = k[d], now = STATE.d[d]?.kcal; if (!(was > 0 && now > 0 && Math.abs(now - was) > was * PART_TOL)) out[d] = m[d]; }
+  return out;
+}
+function setPartial(d, v) { // the answer already standing, tapped again, clears it
+  const m = S().partial = S().partial || {}, k = S().partialK = S().partialK || {}, had = partialMarks()[d];
+  if (had === v) { delete m[d]; delete k[d]; return; }
+  m[d] = v; if (STATE.d[d]?.kcal > 0) k[d] = STATE.d[d].kcal; else delete k[d];
+}
 /* Days that may be partly logged, newest first: under XP.flag of the days before, with his answer if he gave one and
-   whether the model treats it as partly logged right now. Today is left out (it's still being logged). */
+   whether the model treats it as partly logged right now. Today is left out (it's still being logged), and so is an
+   unanswered yesterday until noon: the last of its food often syncs only the next morning (v1.146). */
 function partialFlags(days = 21) {
-  const out = [], t = today(), m = S().partial || {};
+  const out = [], t = today(), m = partialMarks(), early = new Date().getHours() < PART_ASK;
   for (let i = 1; i <= days; i++) {
     const d = addDays(t, -i), pct = weekPct(STATE.d, d); if (pct == null || pct >= XP.flag) continue;
+    if (i === 1 && early && m[d] == null) continue;
     out.push({ d, kcal: STATE.d[d].kcal, pct, ans: m[d] ?? null, part: m[d] ?? pct < XP.part });
   }
   return out;
@@ -684,7 +700,7 @@ function partialFlags(days = 21) {
 let DER = { key: null };
 function derived() {
   const key = STATE.v + ':' + Object.keys(STATE.d).length + ':' + today(); if (DER.key === key) return DER; // today: a new day extends the trend
-  return DER = { key, ...xpRun(STATE.d, today(), XP, S().partial || {}) };
+  return DER = { key, ...xpRun(STATE.d, today(), XP, partialMarks()) };
 }
 function avgOver(k, end, days, excludeEnd) {
   const v = []; for (let i = excludeEnd ? 1 : 0; i < days + (excludeEnd ? 1 : 0); i++) { const x = dayVal(addDays(end, -i), k); if (x != null) v.push(x); }
