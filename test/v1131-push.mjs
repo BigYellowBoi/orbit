@@ -97,6 +97,14 @@ sent.length = 0; acts = [...acts, { activityId: 12, activityName: 'Walk', activi
   { activityId: 13, activityName: 'Stair Stepper', activityType: { typeKey: 'stair_climbing' }, startTimeLocal: today + ' 12:00:00', startTimeGMT: today + ' 02:00:00', duration: 1800 }];
 await W.fetch(new Request('https://w/garmin?key=k3y'), env, { waitUntil() { } }); ok(sent.length === 0, 'a walk and a 7-hour-old Stairmaster: no notification');
 { const g = JSON.parse(kv.get('garmin')); ok(['12', '13'].every(id => g.pn.a.includes(id)), 'both recorded, so never announced later'); }
+// v1.147: only what the workout log takes: no swims, rides or lone runs; a run straight after lifting counts
+sent.length = 0; const act = (id, n, k, hm, min) => ({ activityId: id, activityName: n, activityType: { typeKey: k }, startTimeLocal: `${today} ${hm}:00`, startTimeGMT: new Date(Date.parse(`${today}T${hm}:00+10:00`)).toISOString().slice(0, 19).replace('T', ' '), duration: min * 60, averageHR: 123 });
+acts = [...acts, act(20, 'Pool Swim', 'lap_swimming', '19:40', 2), act(21, 'Cycling', 'cycling', '19:20', 20), act(22, 'Brisbane Running', 'running', '18:45', 20)];
+await W.fetch(new Request('https://w/garmin?key=k3y'), env, { waitUntil() { } }); ok(sent.length === 0, 'a swim, a ride and a lone run: no notification');
+{ const g = JSON.parse(kv.get('garmin')); ok(['20', '21', '22'].every(id => g.pn.a.includes(id)), 'all three recorded, so never announced later'); }
+acts = [...acts, act(23, 'Brisbane Running', 'running', '17:45', 20), act(24, 'Treadmill', 'treadmill_running', '19:10', 20)];
+for (let i = 0; i < 2; i++) await W.fetch(new Request('https://w/garmin?key=k3y'), env, { waitUntil() { } });
+m = sent.map(o => decrypt(o.body)); ok(m.length === 2 && m.some(x => /^Running/.test(x.title)) && m.some(x => /^Treadmill/.test(x.title)), 'a run straight after lifting and a treadmill: announced ' + JSON.stringify(m.map(x => x.title)));
 gone = true; acts = [...acts, { activityId: 11, activityName: 'Stair Stepper', activityType: { typeKey: 'stair_climbing' }, startTimeLocal: today + ' 19:30:00', startTimeGMT: today + ' 09:30:00', duration: 600 }];
 await W.fetch(new Request('https://w/garmin?key=k3y'), env, { waitUntil() { } });
 if (JSON.parse(kv.get('garmin')).pn.pend) await W.fetch(new Request('https://w/garmin?key=k3y'), env, { waitUntil() { } }); // short of budget: the next run sends it

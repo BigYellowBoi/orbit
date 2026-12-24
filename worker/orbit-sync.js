@@ -852,17 +852,26 @@ async function pushRoute(env, req, url, authed) {
    yet (today and yesterday). Numbers are the app's own: the same gfill over the last two months, as /widget does. */
 const NOTE_AGE = 180; // v1.135: minutes after an activity ends that it is still news
 const actLine = a => [a.str != null ? `Strain ${Number(a.str).toFixed(1)}` : null, a.min ? `${Math.round(a.min)} min` : null, a.kcal ? `${a.kcal} kcal` : null, a.ahr ? `avg ${a.ahr} bpm` : null].filter(Boolean).join(' · ');
+/* v1.147: only what the workout log takes is announced (LIFT_RE, CARDIO_RE and whoopCardio in src/engine.js; keep in step):
+   lifting, Stairmaster, treadmill, and a run that starts within 20 min of lifting ending. Swims, rides, walks and the rest are not. */
+function isWorkout(a, acts) {
+  if (!a) return false;
+  const s = x => `${x.k || ''} ${x.n || ''}`, lift = x => /weight|strength|lift|function/i.test(s(x)), at = x => { const m = /^(\d\d):(\d\d)$/.exec(x.t || ''); return m ? +m[1] * 60 + +m[2] : null; };
+  if (/walk|hik/i.test(s(a))) return false;
+  if (lift(a) || /stair|climb|tread/i.test(s(a))) return true;
+  return /run/i.test(s(a)) && at(a) != null && acts.some(x => lift(x) && at(x) != null && at(a) >= at(x) + (x.min || 0) - 10 && at(a) <= at(x) + (x.min || 0) + 20);
+}
 async function notifyStep(env, b, gs, { t, gq, cap, now }) {
   const y = addDays(t, -1), pn = gs.pn ? { ...gs.pn } : null, months = { ...Object.fromEntries(Object.entries(cap).map(([k, v]) => ['dy' + k, v])) };
   if (!pn?.pend && !gq[t] && !gq[y]) return;
   const month = async (kind, ym) => { const k = kind + ym; if (!(k in months)) months[k] = (await readFile(env, b, `orbit/${kind}/${ym}.json`))?.items || {}; return months[k]; };
   const gOf = async d => gq[d]?.g || (pn?.pend ? (await month('dy', d.slice(0, 7)))[d]?.g : null) || null;
   const gt = await gOf(t), gy = await gOf(y) || (!pn ? (await month('dy', y.slice(0, 7)))[y]?.g : null), ids = [...(gy?.acts || []), ...(gt?.acts || [])].map(a => a.id);
-  /* v1.135: announce only activities that are worth a ping now: not walks (Orbit doesn't log them), and ended in the last
+  /* v1.135: announce only activities that are worth a ping now: workouts (isWorkout, v1.147), and ended in the last
      NOTE_AGE minutes. Anything else new is recorded without a notification. 17 Dec: the first run only saw the days that
      run wrote, so yesterday's lift and Stairmaster went out as "(yesterday)" with today's when yesterday's file next changed. */
   const lm = local(new Date(now).toISOString(), null, env).hm, nowM = +lm.slice(0, 2) * 60 + +lm.slice(3);
-  const tell = (a, d) => { if (!a || /walk|hik/i.test(a.k || '') || /^walk/i.test(a.n || '')) return false; const m = /^(\d\d):(\d\d)$/.exec(a.t || ''); if (!m) return false;
+  const tell = (a, d) => { if (!isWorkout(a, (d === t ? gt : gy)?.acts || [])) return false; const m = /^(\d\d):(\d\d)$/.exec(a.t || ''); if (!m) return false;
     return nowM + (d === t ? 0 : 1440) - (+m[1] * 60 + +m[2] + (a.min || 0)) <= NOTE_AGE; };
   const actOf = id => { const at = (gt?.acts || []).find(a => a.id === id); return at ? [at, t] : [(gy?.acts || []).find(a => a.id === id), y]; };
   const recC = t >= GARMIN_M.P.from && !!(gt?.hrv && gt?.slp) && pn?.rec !== t, newIds = pn ? ids.filter(id => !(pn.a || []).includes(id)) : [], fresh = newIds.filter(id => tell(...actOf(id)));
